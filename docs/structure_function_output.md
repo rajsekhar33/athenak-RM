@@ -1,5 +1,7 @@
 # Structure-function output
 
+[Method and software references](references.md#structure-functions)
+
 `file_type = sf` measures field increments and two-point correlations during a
 simulation. It writes their separation-dependent moments, sample counts and
 replicate statistics at the chosen output cadence. The calculation supports
@@ -174,6 +176,10 @@ conditions and the global number of selected cells.
 
 ## Sampling, uncertainty and cost
 
+[Sadhukhan et al. (2021)](https://doi.org/10.21105/joss.02185) describe fastSF,
+a parallel code for structure functions of turbulent fields. AthenaK estimates
+these moments during the simulation by sampling cell pairs.
+
 The estimator separates pairs into those within one MeshBlock (E1) and those
 across MeshBlocks (E2). E1 samples local lags and anchors. E2 pairs local anchors
 with a globally shared sample of cells. Inverse sampling probabilities weight
@@ -210,8 +216,10 @@ with a short timing run, inspect replicate uncertainty and increase budgets
 where needed. Higher-order moments generally require more samples.
 
 Draws are determined by the seed, output number, layout and replicate indices.
-The diagnostic has its own counter-based sampling and leaves the simulation's
-random-number state unchanged. Restarted outputs continue their file numbering.
+Counter-based sampling uses the 64-bit mixing function from Sebastiano Vigna’s
+SplitMix64, based on [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195).
+The diagnostic leaves the simulation’s random-number state unchanged.
+Restarted outputs continue their file numbering.
 `timing = true` reports sampling times. `kernel = auto` chooses a shared-memory
 pair accumulator where it fits; `global` uses global atomics, and `team` requires
 the shared-memory accumulator to fit. Reduction ordering can change last-bit sums.

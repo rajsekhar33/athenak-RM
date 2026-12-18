@@ -1,5 +1,7 @@
 # Ohmic resistivity
 
+[Method and software references](references.md#ohmic-resistivity)
+
 AthenaK evolves Ohmic magnetic diffusion with constrained transport and a
 conservative energy flux. Constant magnetic diffusivity and a scalar Spitzer
 law support explicit integration and RKL2 super-time-stepping (STS).
@@ -21,7 +23,7 @@ total energy in a periodic domain. This already accounts for Joule heating.
 
 The CT electric field uses discrete currents at edges. Temperature-dependent
 cell diffusivities are averaged arithmetically to those edges, following
-[Athena++'s Ohmic implementation](https://github.com/PrincetonUniversity/athena/blob/main/src/field/field_diffusion/diffusivity.cpp).
+the [Athena++](https://arxiv.org/abs/2005.06651) routine `FieldDiffusion::OhmicEMF`.
 The Poynting flux uses the same edge coefficients. This retains spatial
 coefficient gradients in the full curl operator.
 
@@ -53,6 +55,14 @@ $$
 \eta_{0,\mathrm{cgs}}\frac{t_0}{L_0^2T_0^{3/2}}.
 $$
 
+The [JOREK prescription](https://iterorganization.github.io/JOREK/howto/physics_options/plasma_functions_and_coefficients/spitzer_resistivity.html)
+expresses parallel electrical resistivity in ohm metres with electron
+temperature in keV. For a single-temperature plasma, set the electron
+temperature equal to the gas temperature. Divide the electrical resistivity
+by the vacuum permeability to get magnetic diffusivity in square metres per
+second, then convert to square centimetres per second. For `spitzer_eta0_cgs`,
+multiply this diffusivity by $T^{3/2}$ with $T$ in kelvin.
+
 The Spitzer option requires finite positive temperature and normalization,
 Newtonian ideal-gas MHD, and zero constant Ohmic/ambipolar coefficients.
 The temperature law follows the collisional transport treatment of
@@ -83,6 +93,10 @@ selected stage count. A failed trial completes communication, restores fluid
 U/W, cell-centered fields and fine/coarse CT fields, then halves its interval.
 The recurrence and split integration follow
 [Meyer, Balsara & Aslam (2014)](https://doi.org/10.1016/j.jcp.2013.08.021).
+
+[Lesur et al. (2023)](https://arxiv.org/abs/2304.13746) describe another
+finite-volume implementation of Ohmic diffusion with constrained transport
+and RKL2 in IDEFIX.
 
 The same guard supports joint viscosity and nonlinear conduction. Saturated
 conduction retains its unaccelerated donor bound; see

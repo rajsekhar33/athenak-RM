@@ -1,5 +1,7 @@
 # Power spectra
 
+[Method and software references](references.md#power-spectra)
+
 `file_type = spec` computes Fourier power spectra during a simulation. It supports
 uniform Cartesian meshes, scalar fields and Helmholtz decomposition of a vector
 field. Kokkos executes the local transforms; MPI distributes the transform across
@@ -62,8 +64,9 @@ represented Fourier magnitude. The output header always reports the actual
 number of histogram bins.
 
 `strat = true` crops a physical distance `skip` from each end of x3, converts the
-crop limits to grid indices by truncation, and applies a Hamming window along the
-remaining x3 interval. The window is scaled to unit mean square. It multiplies
+crop limits to grid indices by truncation, and applies a symmetric Hamming
+window along the remaining x3 interval. The window follows the SciPy convention
+and is rescaled to unit mean square. It multiplies
 each variable before transformation; field-valued weights retain their original
 values. `sumsq` then refers to the windowed field.
 
@@ -133,6 +136,12 @@ Use `read_spec()` in [sf_spectra_read.py](../vis/python/sf_spectra_read.py) to r
 the header and named arrays.
 
 ## Implementation and verification
+
+Athena++ and FLASH Pfft provide examples of the distributed FFT design used
+here. Local transforms alternate with MPI exchanges that make the next set
+of grid lines contiguous on each rank. Parthenon’s spectrum output provided
+a reference for shell counts. Tests compare the local and distributed Fourier
+coefficients with NumPy.
 
 The [pencil transform](../src/fft/pencil_fft.hpp) redistributes MeshBlocks into
 x-pencils, transforms x, exchanges into y-pencils, and transforms y. Three-dimensional
