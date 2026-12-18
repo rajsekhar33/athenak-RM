@@ -61,6 +61,8 @@ void Bounds(const Mesh *pm, const LogicalLocation &loc, Real lo[3], Real hi[3]) 
   }
 }
 
+// David Stafford's Mix13 finalizer, as used in Sebastiano Vigna's SplitMix64.
+// For the SplitMix family see Steele, Lea & Flood (2014).
 uint64_t Mix(uint64_t z) {
   z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
   z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;

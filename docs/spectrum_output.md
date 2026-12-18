@@ -137,12 +137,6 @@ the header and named arrays.
 
 ## Implementation and verification
 
-Athena++ and FLASH Pfft provide examples of the distributed FFT design used
-here. Local transforms alternate with MPI exchanges that make the next set
-of grid lines contiguous on each rank. Parthenon’s spectrum output provided
-a reference for shell counts. Tests compare the local and distributed Fourier
-coefficients with NumPy.
-
 The [pencil transform](../src/fft/pencil_fft.hpp) redistributes MeshBlocks into
 x-pencils, transforms x, exchanges into y-pencils, and transforms y. Three-dimensional
 meshes add a second exchange and the z transform. Active ranks form an

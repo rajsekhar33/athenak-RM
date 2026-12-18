@@ -526,7 +526,8 @@ TaskStatus TurbulenceDriver::InitializeModes(Driver *pdrive, int stage) {
           kb = kb + k[dir]*aka_.view_host()(dir,nmode);
         }
 
-        // Now decompose into solenoidal/compressive modes
+        // Federrath et al. (2010), Eq. (6): sol_fraction weights the transverse
+        // projector and 1-sol_fraction weights the longitudinal projector.
         if(norm > 0.) {
           for (int dir = 0; dir < no_dir; dir ++) {
             Real diva = k[dir]*ka/SQR(kiso);
@@ -769,8 +770,8 @@ TaskStatus TurbulenceDriver::UpdateForcing(Driver *pdrive, int stage) {
     });
 
     if (rms_acceleration_) {
-      // Remove net momentum using mass weights above, then set the vector RMS
-      // using cell volumes. The normalization remains valid with unequal AMR cells.
+      // AthenaPK Perturb() convention: subtract the mass-weighted mean above,
+      // then normalize the vector RMS with cell volumes, including on AMR.
       Real sum_a2 = 0.0, volume = 0.0;
       Kokkos::parallel_reduce("forcing_acceleration_rms",
           Kokkos::RangePolicy<>(DevExeSpace(),0,nmkji),

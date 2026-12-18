@@ -8,8 +8,7 @@ Gaussian-smoothed definitions. All methods report area in squared code length.
 
 Lachlan Lancaster’s [marching-cubes implementation](marching_cubes.md#provenance)
 adapts the lookup tables of Lewiner et al. and Almar Klein’s Cython implementation
-in scikit-image 0.23.2. Gaussian filters in SciPy and CuPy provided independent
-checks of the smoothing step.
+in scikit-image 0.23.2.
 
 ```ini
 <output3>

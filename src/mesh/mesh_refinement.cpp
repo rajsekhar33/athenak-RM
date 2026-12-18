@@ -1338,10 +1338,11 @@ void MeshRefinement::RefineFC(DualArray1D<int> &n2o, DvceFaceFld4D<Real> &b,
 
 //----------------------------------------------------------------------------------------
 //! \fn void MeshRefinement::PrepareAndSendFaceFieldCorrection
-//! \brief Steps FFC1-FFC4 of the face field correction in Athena++
-//! (PrincetonUniversity/athena, src/mesh/amr_loadbalance.cpp). A newly refined MeshBlock
-//! may share its outward face in each direction with a MeshBlock that existed at the same
-//! level before refinement. That face must keep the existing block's values instead of
+//! \brief Pack shared magnetic faces before refinement (steps FFC1-FFC4).
+//! Adapted from Kengo Tomida's Athena++ correction (PR #625,
+//! src/mesh/amr_loadbalance.cpp).
+//! A newly refined block can share a face with a block that already existed at
+//! the same level. That face must keep the existing block's values instead of
 //! values prolongated from the coarse parent, otherwise the two blocks hold different
 //! copies of the shared face field. Called before b0 is reordered for the new mesh.
 
@@ -1475,8 +1476,9 @@ void MeshRefinement::PrepareAndSendFaceFieldCorrection(DvceFaceFld4D<Real> &b) {
 
 //----------------------------------------------------------------------------------------
 //! \fn void MeshRefinement::ReceiveAndSetFaceFieldCorrection
-//! \brief Steps FFC5-FFC7 of the face field correction in Athena++. Called after b0 has
-//! the new mesh layout and before RefineFC, which skips the flagged faces (Step FFC8).
+//! \brief Restore shared faces on the new mesh following Kengo Tomida's
+//! Athena++ correction (PR #625, steps FFC5-FFC7). RefineFC then skips these
+//! faces (FFC8). See PrepareAndSendFaceFieldCorrection for the matching pack.
 
 void MeshRefinement::ReceiveAndSetFaceFieldCorrection(DvceFaceFld4D<Real> &b) {
   Mesh *pm = pmy_mesh;

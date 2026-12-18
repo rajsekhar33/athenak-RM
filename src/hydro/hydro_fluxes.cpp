@@ -242,7 +242,9 @@ template void Hydro::CalculateFluxes<Hydro_RSolver::hlle_gr>(Driver *pdriver, in
 
 //----------------------------------------------------------------------------------------
 //! \fn TaskStatus Hydro::SaveFlux
-//! \brief Save IDN fluxes across all stages for full time step
+//! \brief Integrate face mass fluxes over the full step for tracer transport.
+//! See Genel et al. (2013), Sec. 2.2 (AREPO), and Moseley et al. (2026),
+//! Sec. 3.2 (mini-RAMSES), for the use of face fluxes by tracers.
 
 TaskStatus Hydro::SaveFlux(Driver *pdrive, int stage) {
   if (uflxidn_saved) {
@@ -265,6 +267,8 @@ TaskStatus Hydro::SaveFlux(Driver *pdrive, int stage) {
     auto u1_ = u1;
     auto &mbsize = pmy_pack->pmb->mb_size;
 
+    // Derive tracer weights from the RK4 register update used by AthenaK
+    // and Athena++ (Ketcheson 2010, Algorithm 3 and Table 2).
     // Exact full-step quadrature weight of this stage's density flux.  RK1--RK3
     // retain the initial state in u1, while RK4(4)[2S] updates u1 with delta*u0
     // before its later stages.  Propagate unit flux contributions through the same
