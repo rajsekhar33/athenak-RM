@@ -1,0 +1,92 @@
+# Methods and software references
+
+## AthenaK and related codes
+
+- Stone et al. (2024), [AthenaK: A Performance-Portable Version of the Athena++ AMR Framework](https://arxiv.org/abs/2409.16053).
+  The [Kokkos](https://kokkos.org/) execution model, MeshBlocks and finite-volume solvers.
+- Zhu et al. (2024), [Performance-Portable Numerical Relativity with AthenaK](https://arxiv.org/abs/2409.10383),
+  and Fields et al. (2024), [Performance-Portable Binary Neutron Star Mergers with AthenaK](https://arxiv.org/abs/2409.10384).
+  The Z4c spacetime solver and GRMHD in dynamical spacetimes.
+- Stone, Tomida, White & Felker (2020), [The Athena++ Adaptive Mesh Refinement Framework: Design and Magnetohydrodynamic Solvers](https://doi.org/10.3847/1538-4365/ab929b).
+  Block refinement, constrained transport and multistage integration.
+- Stone, Gardiner, Teuben, Hawley & Simon (2008), [Athena: A New Code for Astrophysical MHD](https://doi.org/10.1086/588755).
+  The original C implementation of Athena and its Cartesian MHD algorithms.
+- Grete et al. (2023), [Parthenon: A performance portable block-structured adaptive mesh refinement framework](https://doi.org/10.1177/10943420221143775).
+  Parthenon provides the mesh framework for [AthenaPK](https://kokkos.org/community/applications/athenapk/).
+
+## Cyclic zoom
+
+- Guo, Stone, Quataert & Springel (2025), [Cyclic Zoom: Multiscale GRMHD Modeling of Black Hole Accretion and Feedback](https://arxiv.org/abs/2504.16802).
+  Successive changes of the active inner radius connect accretion and feedback
+  across scales. See [supported physics and restart limits](cyclic_zoom_limitations.md).
+
+## Lagrangian tracers
+
+- Genel, Vogelsberger, Nelson, Sijacki, Springel & Hernquist (2013), [Following the flow: tracer particles in astrophysical fluid simulations](https://doi.org/10.1093/mnras/stt1383).
+  AREPO transfers Monte Carlo tracers in proportion to mass flux. The paper compares
+  their sampling statistics with those of velocity tracers.
+- Cadiou, Dubois & Pichon (2019), [Accurate tracer particles of baryon dynamics in the adaptive mesh refinement code RAMSES](https://doi.org/10.1051/0004-6361/201834496).
+  A finite-volume Monte Carlo implementation on an adaptive mesh.
+- Moseley, Teyssier & Abel (2026), [Itô tracers: continuous-trajectory Lagrangian particles for Eulerian hydrodynamics](https://doi.org/10.1093/mnras/stag1536).
+  The Itô method uses the first two displacement moments of the mass transfer.
+  Section 3.3 of the [preprint](https://arxiv.org/abs/2604.23041) compares
+  Itô tracer-density statistics from mini-RAMSES with Monte Carlo results from RAMSES.
+- Ketcheson (2010), [Runge–Kutta methods with minimum storage implementations](https://doi.org/10.1016/j.jcp.2009.11.006).
+  Algorithm 3 and Table 2 give the two-register formulation for the
+  four-stage, fourth-order fluid update used to accumulate tracer fluxes.
+
+See the [tracer guide](lagrangian_tracer_particles.md) for the update rules
+and [random sampling](#random-sampling) for the mixing function.
+
+## Random sampling
+
+- Steele, Lea & Flood (2014), [Fast splittable pseudorandom number generators](https://doi.org/10.1145/2660193.2660195).
+  Sebastiano Vigna’s SplitMix64 supplies the 64-bit mixing function used to
+  turn deterministic draw keys into pseudorandom values.
+
+## Profiles and histograms
+
+Drummond B. Fielding’s [AthenaK PDF output](../src/outputs/pdf.cpp) accumulates
+cell weights in parallel. The [spatial profile output](../src/outputs/profile.cpp)
+also accumulates the weighted field value in each bin. See the
+[profile and PDF guide](profile_and_pdf_output.md) for the normalization.
+
+## Interface areas
+
+- Lewiner, Lopes, Vieira & Tavares (2003), [Efficient Implementation of Marching Cubes’ Cases with Topological Guarantees](https://doi.org/10.1080/10867651.2003.10487582).
+  The case tables and ambiguity tests determine the topology of the triangulated surface.
+- van der Walt et al. (2014), [scikit-image](https://doi.org/10.7717/peerj.453), PeerJ 2, e453.
+  Lachlan Lancaster’s [AthenaK implementation](marching_cubes.md#provenance)
+  uses Thomas Lewiner’s tables and Almar Klein’s case logic from scikit-image 0.23.2.
+
+## Super-time-stepping
+
+- Meyer, Balsara & Aslam (2012), [A second-order accurate Super TimeStepping formulation for anisotropic thermal conduction](https://doi.org/10.1111/j.1365-2966.2012.20744.x),
+  with the [2013 erratum](https://academic.oup.com/mnras/article/428/2/1855/1000287).
+  The original second-order Runge–Kutta–Legendre (RKL2) diffusion step.
+- Meyer, Balsara & Aslam (2014), [A stabilized Runge–Kutta–Legendre method for explicit super-time-stepping of parabolic and mixed equations](https://doi.org/10.1016/j.jcp.2013.08.021).
+  The stability polynomial and stage recurrence determine the permitted superstep.
+- Vaidya, Prasad, Mignone, Sharma & Rickler (2017), [Scalable explicit implementation of anisotropic diffusion with Runge–Kutta–Legendre super-time-stepping](https://doi.org/10.1093/mnras/stx2176).
+  PLUTO’s explicit diffusion and RKL2 calculations include the saturated sawtooth test in §4.1.2.
+
+## Thermal conduction
+
+- Spitzer & Härm (1953), [Transport Phenomena in a Completely Ionized Gas](https://doi.org/10.1103/PhysRev.89.977).
+  The collisional conductivity scales as $T^{5/2}$ for a fixed Coulomb logarithm.
+- Cowie & McKee (1977), [The evaporation of spherical clouds in a hot gas. I. Classical and saturated mass loss rates](https://doi.org/10.1086/154911).
+  The saturation scale is $5\phi\rho c_{\mathrm{iso}}^3$. For the smooth transition
+  to the classical flux see [Vaidya et al., equations (2)–(5)](https://arxiv.org/html/1702.05487v2#S2).
+- Sharma & Hammett (2007), [Preserving monotonicity in anisotropic diffusion](https://doi.org/10.1016/j.jcp.2007.07.026).
+  Equation (8) gives the harmonic face coefficient. The limited transverse
+  gradients control heat transport near extrema.
+- Parrish & Stone (2005), [Nonlinear Evolution of the Magnetothermal Instability in Two Dimensions](https://doi.org/10.1086/444589).
+  Heat spreads around a circular field in the hot-patch benchmark used in Sharma & Hammett §7.1.
+- Sovinec et al. (2004), [Nonlinear magnetohydrodynamics simulation using high-order finite elements](https://doi.org/10.1016/j.jcp.2003.10.004).
+  The NIMROD equilibrium test measures numerical transport across field lines.
+  Sharma & Hammett §7.2 give the source-balanced Cartesian problem.
+- Albery & Pittard (2026), [von Neumann Stability Analysis of Braginskii MHD: Thermal Conduction, Viscosity, Magnetic Diffusion, and Thermoelectric Effects; and an Implementation in Athena++](https://arxiv.org/abs/2611.05086).
+  Section 6.1 gives three-dimensional thermal diffusion modes and their damping rates.
+
+The [conduction guide](thermal_conduction.md) describes the face field and
+slope limiters used in Athena, AthenaPK and AthenaK. See also
+[super-time-stepping](#super-time-stepping).

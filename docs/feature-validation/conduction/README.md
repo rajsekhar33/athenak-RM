@@ -1,5 +1,7 @@
 # Thermal conduction: physical verification
 
+[Benchmark sources and numerical methods](../../references.md#thermal-conduction)
+
 These tests measure how heat spreads along magnetic fields, how much leaks
 across them, and how accurately explicit and RKL2 time integration reproduce
 the temperature evolution. Configuration and the numerical method are described
@@ -37,7 +39,8 @@ magnetic fields and use a time-refined numerical solution as their reference.
 
 ## 1. Heat flowing around a circular magnetic field
 
-This follows the hot-patch benchmark in
+[Parrish & Stone (2005)](https://doi.org/10.1086/444589) introduced the circular-field hot patch.
+The temperature and geometry here follow
 [Sharma & Hammett (2007), §7.1, equation (38)](https://w3.pppl.gov/~hammett/gyrofluid/papers/2007/aniso.pdf).
 On $[-1,1]^2$, the initial temperature is 12 in
 $0.5<r<0.7$, $11\pi/12<\theta<13\pi/12$, and 10 elsewhere.
@@ -130,8 +133,8 @@ spatial-accuracy criteria.
 
 ## 3. A source-balanced equilibrium and cross-field leakage
 
-The Sovinec construction in
-[Sharma & Hammett, §7.2, equation (40) and figure 9](https://w3.pppl.gov/~hammett/gyrofluid/papers/2007/aniso.pdf)
+The equilibrium of [Sovinec et al. (2004)](https://doi.org/10.1016/j.jcp.2003.10.004), as adapted in
+[Sharma & Hammett, §7.2, equation (40) and figure 9](https://w3.pppl.gov/~hammett/gyrofluid/papers/2007/aniso.pdf),
 places the field along temperature contours. Our positive-temperature version
 adds a uniform background of 1. On $[-0.5,0.5]^2$,
 
@@ -176,8 +179,9 @@ $$
 q_{\rm sat}=5\phi\rho c_{\rm iso}^3,\quad c_{\rm iso}^2=p/\rho.
 $$
 
-This is the smooth Cowie–McKee interpolation used by
-[Vaidya et al., equations (3)–(5)](https://arxiv.org/html/1702.05487v2#S2).
+[Cowie & McKee (1977)](https://doi.org/10.1086/154911) give the saturated flux scale.
+The smooth interpolation follows
+[Vaidya et al., equations (2)–(5)](https://arxiv.org/html/1702.05487v2#S2).
 Their §4.1.2, equation (27) supplies the initial sawtooth,
 $T=10+20[x/10-\lfloor x/10+1/2\rfloor]$.
 The runs use the periodic interval $[-10,10]$, N400, fixed $\rho=1$,
@@ -486,7 +490,7 @@ Test initializers and diagnostics exercise the production conduction operator.
 
 - [Albery & Pittard (2026)](https://arxiv.org/abs/2611.05086), §§5.1 and 6.1, Table 2: anisotropic-transport discretization and three-dimensional thermal-mode tests.
 - [Sharma & Hammett (2007)](https://arxiv.org/abs/0707.2616), JCP 227, 123–142: limited anisotropic diffusion and ring tests.
-- [Spitzer & Harm (1953)](https://doi.org/10.1103/PhysRev.89.977): collisional temperature-dependent conductivity.
+- [Spitzer & Härm (1953)](https://doi.org/10.1103/PhysRev.89.977): collisional temperature-dependent conductivity.
 - [Cowie & McKee (1977)](https://doi.org/10.1086/154911): saturated heat-flux scale.
 - [Meyer, Balsara & Aslam (2014)](https://doi.org/10.1016/j.jcp.2013.08.021): stabilized RKL formulation.
 - [Vaidya et al. (2017)](https://arxiv.org/html/1702.05487v2): RKL anisotropic diffusion, saturation and benchmarks.

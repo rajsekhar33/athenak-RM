@@ -1,5 +1,7 @@
 # Thermal conduction
 
+[Method and software references](references.md#thermal-conduction)
+
 AthenaK supports isotropic and magnetic-field-aligned conduction, Spitzer
 conductivity, Cowie–McKee saturation, and RKL2 super-time-stepping (STS) for
 Newtonian ideal-gas Hydro/MHD. This guide covers configuration, numerical
@@ -60,6 +62,10 @@ limiting by default; `anisotropic_limiter = mc` selects monotonized-central
 limiting. Both limiters return zero for opposing slopes; for same-sign slopes,
 van Leer uses their harmonic combination while MC bounds their centered average
 by twice the smaller magnitude.
+
+The C version of Athena uses the face-normal magnetic field and van Leer
+limiting. AthenaPK uses MC limiting with a cell-centered magnetic field.
+AthenaK uses the constrained-transport face field with either limiter.
 
 Explicit conduction contributes to the energy flux in the ordinary RK update.
 Its conservative density-aware timestep bound uses
@@ -267,7 +273,8 @@ measurements predate the final nonlinear implementation.
 
 ![Initial hot patch, evolved ring temperatures and radial heat distribution](feature-validation/conduction/figures/ring_solution.png)
 
-The [Sharma–Hammett §7.1 setup](https://w3.pppl.gov/~hammett/gyrofluid/papers/2007/aniso.pdf)
+The circular-field test of [Parrish & Stone (2005)](https://doi.org/10.1086/444589),
+in the [Sharma–Hammett §7.1 setup](https://w3.pppl.gov/~hammett/gyrofluid/papers/2007/aniso.pdf),
 places a temperature-12 patch in a temperature-10 medium, with heat flowing
 along circular field lines. Here `gamma=2`, `rho=1`, `alpha_aniso=0.01` and
 `alpha_iso=0`, so the parallel temperature diffusivity is 0.01.
@@ -344,7 +351,8 @@ from achieved acceleration and from the paper's parabolic Courant number.
 
 ![Source-balanced equilibrium and measured coarse-grid temperature profiles](feature-validation/conduction/figures/sovinec_solution.png)
 
-In the Sovinec test, field lines follow the contours of
+In the equilibrium test of [Sovinec et al. (2004)](https://doi.org/10.1016/j.jcp.2003.10.004),
+adapted by Sharma & Hammett in §7.2, field lines follow the contours of
 `T*=1+cos(pi*x)*cos(pi*y)`. Heating balances perpendicular conduction, while
 parallel conduction vanishes analytically. At parallel/perpendicular ratio 100,
 the coarse numerical temperature peaks are too low because of cross-field
@@ -376,7 +384,7 @@ They are development/validation tools, not required to build or use conduction.
   JCP 227, 123–142. [Paper](https://w3.pppl.gov/~hammett/gyrofluid/papers/2007/aniso.pdf),
   [DOI](https://doi.org/10.1016/j.jcp.2007.07.026).
   Harmonic face coefficients and limited-asymmetric transverse gradients.
-- **Spitzer & Harm (1953)**, *Transport Phenomena in a Completely Ionized Gas*,
+- **Spitzer & Härm (1953)**, *Transport Phenomena in a Completely Ionized Gas*,
   Physical Review 89, 977–981. [DOI](https://doi.org/10.1103/PhysRev.89.977).
   Collisional temperature-dependent conductivity.
 - **Cowie & McKee (1977)**, *The evaporation of spherical clouds in a hot gas.
@@ -394,5 +402,7 @@ They are development/validation tools, not required to build or use conduction.
 - **Vaidya et al. (2017)**, *Scalable explicit implementation of anisotropic
   diffusion with Runge–Kutta–Legendre super-time-stepping*,
   MNRAS 472, 3147–3160. [Paper](https://arxiv.org/html/1702.05487v2).
-  RKL conduction and the smooth saturation interpolation/isothermal convention
-  used above.
+  The PLUTO calculations illustrate RKL conduction and the interpolation
+  between classical and saturated heat fluxes.
+- [Albery & Pittard (2026)](https://arxiv.org/abs/2611.05086) describe thermal-mode
+  damping tests on three-dimensional grids in Athena++ (§6.1).
