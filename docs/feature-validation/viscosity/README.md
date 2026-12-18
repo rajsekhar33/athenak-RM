@@ -9,7 +9,7 @@ temperature $T=p/\rho$. Both isotropic Navier–Stokes and parallel Braginskii
 stresses use the existing conservative face-stress and energy-work operators.
 
 The temperature dependence follows classical ion viscosity, summarized in
-[FLASH's Spitzer prescription](https://flash.rochester.edu/site/flashcode/user_support/flash_ug_devel/node147.html).
+[FLASH's Spitzer prescription](https://web.archive.org/web/20261207231543id_/https://flash.rochester.edu/site/flashcode/user_support/flash_ug_devel.pdf#page=397).
 The parallel stress and wave-damping references are described by
 [Braginskii (1965)](https://www.hao.ucar.edu/people/phil-judge/PHSX515/fall2012/Braginskii1965.pdf)
 and [Berlok, Pakmor & Pfrommer (2020)](https://doi.org/10.1093/mnras/stz3115).

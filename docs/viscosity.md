@@ -16,7 +16,7 @@ and `spitzer_viscosity_geometry = isotropic` (default) or `parallel`. Constant
 uniform-grid MHD. The constitutive law assumes a single gas temperature and a
 prescribed coefficient normalization; it does not evolve ionization or the
 Coulomb logarithm. The classical ion normalization is given in
-[FLASH's Spitzer prescription](https://flash.rochester.edu/site/flashcode/user_support/flash_ug_devel/node147.html).
+[FLASH's Spitzer prescription](https://web.archive.org/web/20261207231543id_/https://flash.rochester.edu/site/flashcode/user_support/flash_ug_devel.pdf#page=397).
 
 CGS normalization requires an explicit `<units>` block. With its length,
 time, density and temperature scales `L0`, `t0`, `rho0` and `T0`, the conversion is
@@ -101,8 +101,6 @@ momentum flux have `Pi = -tau`. Gradients are centered without slope limiting, f
 [Kempf, Rincon & Clerc (2023), Appendix B, for IDEFIX](https://arxiv.org/html/2306.12460v2#A2).
 The face stress and work fluxes follow the C version of Athena
 ([Parrish et al. 2012, Appendix A](https://arxiv.org/abs/1201.0754)).
-[GIZMO](https://arxiv.org/abs/1602.07703) provides a mesh-free formulation
-of viscous momentum and energy exchange.
 
 Density and velocity are arithmetic face averages. Normal B is the current CT
 face field; transverse B is averaged from neighboring cell-centered fields.
@@ -136,8 +134,6 @@ and [Nečas, Novotný & Šilhavý (1989), equation 2.12 and Example 2.21](https:
 Haugen & Brandenburg use sixth-order isothermal hyperviscosity; AthenaK uses
 the fourth-order specialization with ideal-gas energy evolution.
 
-Related approaches include the Pencil Code’s finite-difference hyperviscosity
-and [MURaM’s slope-limited diffusion](https://arxiv.org/abs/1609.09818).
 AthenaK applies the fourth-order stress through finite-volume fluxes.
 
 Uniform-density transverse velocity modes decay at `(mu4/rho)*|k|^4` in the
@@ -171,9 +167,7 @@ coefficient. This controls the evolving diffusion budget; timestep convergence
 must still be checked for accuracy.
 
 The driver places an RKL2 half-sweep before and after the fluid update, reusing
-conservative fluxes and boundary exchanges. References are
-[Meyer, Balsara & Aslam (2014)](https://www.sciencedirect.com/science/article/pii/S0021999113005597)
-and [Vaidya et al. (2017)](https://arxiv.org/abs/1702.05487).
+conservative fluxes and boundary exchanges.
 `InspectRawState` checks finite density/momentum and applicable positive internal
 energy/EOS floors before EOS conversion, using current CT faces in MHD.
 `Driver::ExecuteGuardedSTSSweep` restores rejected trials and halves intervals

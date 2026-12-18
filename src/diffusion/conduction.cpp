@@ -68,8 +68,8 @@ Real InvalidClosureValue() {
   return kQuietNaN;
 }
 
-// Interpolate conductivity itself, not a separately averaged diffusivity and
-// density. Multiplication after division avoids overflow for a == b == max().
+// Sharma & Hammett (2007), Eq. (8): harmonically average the cell conductivities.
+// Multiplication after division avoids overflow for a == b == max().
 KOKKOS_INLINE_FUNCTION
 Real HarmonicMeanPositive(const Real a, const Real b) {
   if (!IsFiniteNonNegative(a) || !IsFiniteNonNegative(b)) {
@@ -80,7 +80,8 @@ Real HarmonicMeanPositive(const Real a, const Real b) {
   return lo*(2.0/(1.0 + lo/hi));
 }
 
-// Pure T^(5/2) Spitzer law. kappa0_code includes ALL unit conversions.
+// Spitzer & Härm (1953): kappa scales as T^(5/2) at fixed Coulomb logarithm.
+// kappa0_code includes the unit conversions.
 // A logarithmic fallback avoids intermediate overflow/underflow when the final
 // coefficient remains representable. A genuinely overflowing result stays inf.
 KOKKOS_INLINE_FUNCTION
@@ -133,6 +134,7 @@ Real SpitzerMC2(const Real a, const Real b) {
   return a > 0.0 ? limited : -limited;
 }
 
+// Apply the four-slope construction of Sharma & Hammett (2007), Eqs. (17)-(18).
 KOKKOS_INLINE_FUNCTION
 Real SpitzerLimited4(const Real a, const Real b, const Real c, const Real d,
                      const bool mc) {
@@ -157,7 +159,7 @@ Real SpitzerProduct3(const Real a, const Real b, const Real c) {
   return negative ? -magnitude : magnitude;
 }
 
-// Cowie-McKee convention used by Vaidya et al. (2017), equations (2)-(4):
+// Cowie & McKee (1977) saturation scale, as in PLUTO (Vaidya et al. 2017, Eq. 4).
 // q_sat = 5 phi rho c_iso^3, with c_iso^2 = theta, NOT gamma*theta.
 KOKKOS_INLINE_FUNCTION
 Real CowieMcKeeFlux(const Real rho, const Real theta, const Real phi) {
@@ -184,6 +186,7 @@ bool ValidHeatFlux(const HeatFluxVector &flux) {
          IsFiniteNonNegative(fabs(flux.z));
 }
 
+// Classical-to-saturated flux interpolation in PLUTO (Vaidya et al. 2017, Eq. 2).
 // Limit the vector magnitude once, preserving its direction. The large-flux
 // branch also avoids underflow of a suppression factor followed by loss of a
 // representable saturated flux (e.g. F=1e300 and q_sat=1e-300 in double precision).
@@ -328,7 +331,7 @@ Real SaturatedProduct5(const Real a, const Real b, const Real c,
   return negative ? -product : product;
 }
 
-// Mignone et al. (2012), Appendix A: arithmetic face density and donor
+// PLUTO (Mignone et al. 2012, Appendix A) uses arithmetic face density and donor
 // pressure. Their RHS conduction vector has the OPPOSITE sign to our physical
 // energy flux; our positive normal flux selects the LEFT pressure.
 KOKKOS_INLINE_FUNCTION
@@ -1104,7 +1107,9 @@ void Conduction::AddHeatFluxIso(const DvceArray5D<Real> &w0, const EOS_Data &eos
 //----------------------------------------------------------------------------------------
 //! \fn void AddHeatFluxAniso()
 //! \brief Conservative constant-alpha field-aligned heat flux. Transverse slopes
-//! use the limited asymmetric method of Sharma & Hammett (2007), equations 5,17.
+//! use the limited asymmetric method of Sharma & Hammett (2007), Eqs. (5), (17)-(18).
+//! As in Athena (C), the van Leer option uses the CT face field. The MC option
+//! uses the same slope limiter as AthenaPK while retaining the CT face field.
 //! alpha_aniso is ADDITIONAL parallel diffusion above alpha_iso. Exactly zero
 //! face field gives zero anisotropic flux; no arbitrary weak-field threshold.
 

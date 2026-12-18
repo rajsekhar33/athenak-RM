@@ -11,13 +11,10 @@ migration and restart machinery:
 | `lagrangian_mc` | Stochastic face selection and discrete cell-center jumps |
 | `ito_2` | Continuous stochastic displacement from interpolated flux moments |
 
-The MC approach follows the AREPO tracer method of
-[Genel et al. (2013)](https://arxiv.org/abs/1305.2195).
-[Moseley, Teyssier & Abel (2026)](https://arxiv.org/abs/2604.23041) introduced
-the Itô tracer method. They compared Itô tracers in mini-RAMSES with MC
-tracers in RAMSES.
-The implementation details and limitations below do not constitute validation
-of every method or result in those papers.
+The MC pusher follows the sequential mass transfers in AREPO described by
+[Genel et al. (2013), §2.2](https://arxiv.org/abs/1305.2195).
+The Itô pusher interpolates the displacement moments to each particle as in
+[Moseley, Teyssier & Abel (2026), §3.2](https://arxiv.org/html/2604.23041v3#S3.SS2).
 
 ## Configuration and Fresh Initialization
 
@@ -268,8 +265,9 @@ Sources: [particle AMR transfer](../src/particles/particles_amr.cpp),
 
 ## Deterministic Random Draws
 
-MC and Itô draws use the 64-bit mixing function from Sebastiano Vigna’s
-SplitMix64, based on [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195).
+MC and Itô draws use David Stafford’s Mix13 finalizer from Sebastiano Vigna’s
+SplitMix64. [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195)
+describe the SplitMix family.
 
 Physical pushers use stateless hashes, with `random_seed = -1` on every rank
 by default. For a fixed tag, cycle and seed:

@@ -8,11 +8,8 @@
 //! \file marching_cubes.hpp
 //! \brief Device-callable, topologically correct marching-cubes area calculation.
 //!
-//! Originally implemented in AthenaK by Lachlan Lancaster, working off of the
-//! Cython implementation in the scikit-image library (skimage/measure/
-//! _marching_cubes_lewiner.py, v0.23.2), which itself is based on the
-//! Lewiner et al. (2003) implementation
-//! (http://thomas.lewiner.org/pdfs/marching_cubes_jgt.pdf).
+//! Lachlan Lancaster adapted Almar Klein's scikit-image 0.23.2 Cython
+//! implementation (skimage/measure/_marching_cubes_lewiner_cy.pyx) for AthenaK.
 //!
 //! The algorithm follows Lewiner et al. (2003), using the lookup tables documented
 //! in mc_luts.hpp.  Each Cube value is the sampled scalar minus the requested
@@ -544,6 +541,8 @@ Real add_triangle(const char *trig, char n, const Cube &cube) {
   return area;
 }
 
+// MC33 case dispatch and ambiguity tests follow Lewiner et al. (2003)
+// through scikit-image 0.23.2 (van der Walt et al. 2014).
 KOKKOS_INLINE_FUNCTION
 Real process_cube(const Cube &cube) {
   unsigned char index = 0;

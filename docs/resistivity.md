@@ -91,12 +91,6 @@ reevaluated from each current stage. The full-state guard checks raw internal
 energy before EOS floors and verifies that the current coefficients fit the
 selected stage count. A failed trial completes communication, restores fluid
 U/W, cell-centered fields and fine/coarse CT fields, then halves its interval.
-The recurrence and split integration follow
-[Meyer, Balsara & Aslam (2014)](https://doi.org/10.1016/j.jcp.2013.08.021).
-
-[Lesur et al. (2023)](https://arxiv.org/abs/2304.13746) describe another
-finite-volume implementation of Ohmic diffusion with constrained transport
-and RKL2 in IDEFIX.
 
 The same guard supports joint viscosity and nonlinear conduction. Saturated
 conduction retains its unaccelerated donor bound; see
