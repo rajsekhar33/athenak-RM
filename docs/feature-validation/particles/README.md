@@ -1,5 +1,7 @@
 # Lagrangian tracers: physical validation
 
+[Benchmark sources and numerical methods](../../references.md#lagrangian-tracers)
+
 Do tracer particles sample the gas mass that the finite-volume solver actually
 transports? We test this with a translating density pulse, compressible turbulence
 and converging flow, using three update rules:

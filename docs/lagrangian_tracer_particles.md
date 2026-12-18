@@ -1,5 +1,7 @@
 # Lagrangian Tracer Particle Pushers in AthenaK
 
+[Method and software references](references.md#lagrangian-tracers)
+
 This note documents the Lagrangian tracer particle module and its three
 interchangeable pusher (update-rule) choices: a flux-based stochastic
 cell-jump method, a continuous stochastic-displacement method built from the
@@ -24,15 +26,14 @@ results by code revision, source locations, data and plotting instructions.
   an ordinary velocity-field tracer, using cloud-in-cell (CIC) interpolation
   of the primitive velocity onto the particle position.
 
-All three share the same particle storage, boundary-exchange, restart, and
-output machinery, selected via `particle_type = mass_tracer` (`lagrangian_mc`
-and `lagrangian_tracer` are also accepted, but `mass_tracer` is recommended:
-`lagrangian_mc` implies the MC-specific pusher even when using
-`classical`/`ito_2`, and `lagrangian_tracer` collides with the
-`pusher = classical` alias of the same name — `mass_tracer` avoids both, and
-describes what the three pushers have in common: mass-conserving tracer
-particles, regardless of update rule) so they can be run and compared
-side-by-side on identical setups.
+Genel et al. describe this MC method in AREPO. In the turbulence comparison
+of Moseley et al., mini-RAMSES evolved the Itô tracers and RAMSES evolved
+the MC tracers.
+
+Set `particle_type = mass_tracer` to select the shared tracer storage,
+boundary exchange, restart and output routines. The aliases `lagrangian_mc`
+and `lagrangian_tracer` select the same storage. Choose the update rule
+separately with `pusher`.
 
 ## Where the Code Lives
 
@@ -113,9 +114,7 @@ ppc           = 1.0         # initial per-MeshBlockPack array sizing
 target_count  = 100000      # actual fresh-run particle count target
 ```
 
-`particle_type` selects the shared storage/boundary/restart/output layout
-used by all three variants (see "Where the Code Lives" above for why
-`mass_tracer` is recommended over the two other accepted spellings). `ppc`
+`particle_type` selects the shared storage layout. `ppc`
 (particles-per-cell) sizes the initial per-pack particle array allocation;
 `target_count`, read separately by `InitializeLagrangianParticles()`, is what
 actually determines the fresh-run global particle count (see "What a Problem
@@ -140,16 +139,18 @@ just-completed fluid update (see "RK-Integrator Support"). For each active
 particle, `PushLagrangianMC()`:
 
 1. Locates the particle's owner MeshBlock and active cell.
-2. Reads the start-of-step donor mass from `u0idnsaved(m,k,j,i)`.
-3. Reads the saved density fluxes on each face in each active direction,
-   keeping only outward flux (inflow is clamped to zero for this cell's
-   transition probability) and normalizing by the donor mass.
-4. Draws one deterministic uniform deviate from `PTAG`, `ncycle`, and
-   `random_seed` (see "Restart-Safe Randomness").
-5. Compares the draw against the cumulative outward face probabilities and
-   moves the particle by exactly one local cell width in the selected
-   direction, or leaves it in place if the draw falls outside the outgoing
-   probability sum.
+2. Initializes the remaining donor density from the start-of-step value
+   `u0idnsaved(m,k,j,i)`. The saved face fluxes include the factor `dt/dx`,
+   so each transfer has the same units as density.
+3. Visits active faces in the order `-x1, +x1, -x2, +x2, -x3, +x3`. It skips
+   inflow and outward transfers below `1e-12` times the initial donor density.
+4. For each eligible face, draws a separate uniform deviate. The probability
+   of leaving through that face, conditional on reaching it, is
+   `min(outward_transfer / remaining_density, 1)`, or one if the remaining
+   density is zero. A rejected transfer reduces the remaining density by
+   that amount before the next face is tested.
+5. Moves one local cell width through the first accepted face. If no face
+   is accepted, the particle stays in its donor cell.
 6. Encodes the current cell parity and selected face in `PLASTMOVE`
    (`1`-`6` = left/right `x1`/`x2`/`x3` face; parity bits
    `32*(i%2) + 16*(j%2) + 8*(k%2)` packed into the high bits), and the
@@ -230,16 +231,11 @@ and both pushers read their donor mass from that buffer rather than `u1`
 directly — this is what makes the transition-probability normalization
 correct regardless of integrator.
 
-**`MHD::CopyCons()`'s RK4 register fix is a separate, general prerequisite**,
-not specific to particles: `Hydro::CopyCons()` already applied the RK4(4)[2S]
-`u1 += delta*u0` accumulator update for `stage > 1`, but `MHD::CopyCons()`
-only copied `u0`->`u1`/`b0`->`b1` at stage 1, with no RK4 handling at all — a
-pre-existing AthenaK bug (confirmed against Athena++'s reference RK4(4)[2S]
-implementation) that made any nontrivial MHD+RK4 evolution unstable
-(reproducibly, a timestep collapse from `dt ~ 1.5e-3` to `dt ~ 1e-25` after
-the first step), independent of whether particles are even present. Without
-this fix, MHD+RK4 saved-flux particle tracking cannot be validated, since the
-underlying fluid evolution itself is broken.
+For the four-stage, fourth-order 2S method in
+[Ketcheson (2010), Algorithm 3 and Table 2](https://doi.org/10.1016/j.jcp.2009.11.006),
+`MHD::CopyCons()` maintains the conserved and face-field accumulators after
+stage 1. The corresponding [Athena++](https://doi.org/10.3847/1538-4365/ab929b)
+integrator uses the same register recurrence.
 
 ## Optional Ito-2 Locality Timestep Constraint
 
@@ -262,22 +258,19 @@ scalar `dt` for the whole domain.
 
 ## Restart-Safe Randomness
 
-The stochastic pushers use a **stateless** random draw: it depends only on
-the particle tag, cycle number, input seed, and (for Ito-2) a coordinate
-stream index — never on thread scheduling or random-pool consumption order,
-so it reproduces exactly across a restart. MC draws one value from
-`(PTAG, ncycle, random_seed)`; Ito-2 draws independently per coordinate using
-stream IDs `1`/`2`/`3`; `AdjustMeshRefinement()`'s extra MC draw uses
-`random_seed + 1` so it never collides with the main pusher draw.
+MC and Itô draws use the 64-bit mixing function from Sebastiano Vigna’s
+SplitMix64, based on [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195).
 
-`random_seed` defaults to a fixed constant (`-1`), the same on every rank,
-rather than a rank/GID-varying value: each draw already hashes in the
-particle's own globally unique `PTAG`, so a rank-varying base seed would add
-no real decorrelation, and it would actively break restart-exactness — a
-restart's `ParameterInput` block embeds one already-resolved value that every
-rank then reuses, so a rank-varying *default* would diverge from what a
-continuous run computes fresh per rank. Only set `random_seed` explicitly if
-you need a value different from the default.
+Each draw is keyed by the particle tag `PTAG`, cycle number `ncycle` and
+`random_seed`. The key also identifies the particular draw within a cycle.
+
+- MC uses the face index 0–5 in the order listed above.
+- Itô-2 uses `10000 * direction + isub`, with direction 1, 2 or 3 and
+  subdraw index `isub` starting at zero.
+- The extra MC draw in `AdjustMeshRefinement()` uses `random_seed + 1`.
+
+The default `random_seed` is `-1` on every rank. Keeping the seed and particle
+tags fixed preserves the keys across restarts and changes in rank ownership.
 
 ## Boundary Exchange
 
@@ -324,24 +317,31 @@ for frozen/deletion-marked particles).
 `PLASTMOVE`), and grid quantities sampled at particle positions (the
 `variable` key selects which fields, falling back to a default set if unset).
 
-Exact restarts need **both** a fluid restart (`file_type = rst`) and a
-particle restart (`file_type = prst`, `src/outputs/res_prtcl.cpp`, written
-under `prst/` as `.prtclrst` — magic number `42`, particle count, then
-`PGID`/`PTAG`/`PLASTMOVE`/`IPX`/`IPY`/`IPZ`; random seeds are not stored, since
-they're recomputed deterministically from `PTAG`/`ncycle`/`random_seed`):
+Pair a fluid checkpoint (`file_type = rst`) with the particle checkpoint
+(`file_type = prst`) from the same cycle. The [particle writer](../src/outputs/res_prtcl.cpp)
+stores `.prtclrst` files under `prst/`. The [version-1 header](../src/outputs/checkpoint_metadata.hpp)
+occupies 64 bytes. It contains six 64-bit integers followed by two doubles.
+
+```text
+magic=44, particle_count, version=1, cycle, global_block_count, topology_hash,
+time, selected_next_dt
+```
+
+The payload contains six double-precision arrays in order, `PGID`, `PTAG`,
+`PLASTMOVE`, `IPX`, `IPY` and `IPZ`. The first three encode integers as doubles.
+Use a double-precision build with the same byte order. The [reader](../src/pgen/pgen.cpp)
+checks the version, cycle, block count, topology hash, time and next timestep
+against the fluid checkpoint. It reconstructs `PLASTLEVEL` from the current
+owner. Legacy magic-42 particle files pair only with legacy fluid checkpoints.
 
 ```bash
 ./athena -r rst/Problem.00010.rst -p prst/Problem.00010.prtclrst -i athinput
 ```
 
-If particles are enabled and a fluid restart is run without `-p`, the
-restart constructor exits with an error — a statistically regenerated
-particle set is not an exact restart, so this is treated as a hard error
-rather than silently falling back to it. Keep `rst`/`prst` at the same output
-cadence, and don't change mesh decomposition, AMR settings, particle count,
-or pgen placement settings across a restart (the particle restart reader
-maps particles back to ranks by `PGID`, which changing the mesh layout can
-disturb).
+Supply `-p` when particles are enabled. Keep the particle type, pusher,
+random seeds, physical setup and mesh refinement policy fixed. Shared
+checkpoints allow redistribution by block ID on the same mesh. Per-rank
+checkpoints require the complete file set and compatible rank ownership.
 
 ## Verification
 
@@ -436,9 +436,7 @@ regenerate them without rerunning simulations.
   design (see "Particle Output and Exact Restarts").
 - Mismatched `rst`/`prst` cadence: the fluid and particle states come from
   different cycles, so the restart is not exact.
-- MHD + `integrator = rk4`: needs the `MHD::CopyCons()` register fix (see
-  "RK-Integrator Support") to be stable at all, independent of particles —
-  without it, a nontrivial MHD+RK4 run diverges within one step regardless
-  of whether particles are present.
+- MHD with `integrator = rk4` uses `u1` for the RK accumulator. Use the
+  saved stage-1 density for the tracer donor mass.
 - `ito2_enforce_locality_dt = true`: off by default; per the paper, expect
   it to make little practical difference, and it only affects `ito_2`.
