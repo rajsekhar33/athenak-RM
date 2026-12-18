@@ -1,9 +1,15 @@
 # Multiscale interface areas
 
+[Method and software references](references.md#interface-areas)
+
 An `area` output measures isosurface areas of a cell-centred scalar on a uniform
 three-dimensional mesh. It supports direct sampling at a chosen stride and two
-Gaussian-smoothed definitions. All methods use marching cubes and report area
-in squared code length.
+Gaussian-smoothed definitions. All methods report area in squared code length.
+
+Lachlan Lancaster’s [marching-cubes implementation](marching_cubes.md#provenance)
+adapts the lookup tables of Lewiner et al. and Almar Klein’s Cython implementation
+in scikit-image 0.23.2. Gaussian filters in SciPy and CuPy provided independent
+checks of the smoothing step.
 
 ```ini
 <output3>

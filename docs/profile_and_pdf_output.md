@@ -1,8 +1,12 @@
 # Spatial profiles and probability distributions
 
+[Method and software references](references.md#profiles-and-histograms)
+
 Spatial profiles (`file_type = prof`) and histograms (`file_type = pdf`) accumulate
 statistics directly from the simulation state at the requested output cadence.
-Each output can be restricted to a rectangular region of the mesh.
+Each output can be restricted to a rectangular region of the mesh. The profile
+output uses the parallel binning scheme from Drummond B. Fielding’s AthenaK
+PDF implementation.
 
 ## Quantities stored
 

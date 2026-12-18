@@ -1,5 +1,7 @@
 # Marching-Cubes Area Utility
 
+[Method and software references](references.md#interface-areas)
+
 This note documents `marching_cubes`, a device-callable, header-only utility
 for computing the area of an isosurface inside a single hexahedral cell
 ("cube") given the sampled scalar values at its eight corners. It implements
@@ -50,16 +52,11 @@ lengths; a default-constructed `Cube`/`CellSpacing` gives a dimensionless
 
 ## Provenance
 
-The tables and case-dispatch logic in `mc_luts.hpp`/`marching_cubes.hpp` are
-a direct port of the published Marching Cubes 33 algorithm (Lewiner,
-Lopes, Vieira & Tavares, 2003, "Efficient implementation of Marching Cubes'
-cases with topological guarantees"), via the BSD-3-Clause-licensed copy in
-scikit-image v0.23.2. The required scikit-image copyright/license text is
-retained verbatim at the top of `mc_luts.hpp`.
-
-This utility's original implementation in AthenaK is credited to Lachlan
-Lancaster; this port brings that implementation into the public fork as a
-generic, mesh-agnostic utility.
+Lachlan Lancaster implemented the AthenaK area utility using the
+[Marching Cubes 33 method of Lewiner et al. (2003)](https://doi.org/10.1080/10867651.2003.10487582).
+The case logic follows Almar Klein’s Cython implementation in scikit-image
+0.23.2. The [lookup table header](../src/utils/mc_luts.hpp) credits Thomas
+Lewiner’s original tables and includes the scikit-image copyright and license.
 
 ## Regression Pgen
 

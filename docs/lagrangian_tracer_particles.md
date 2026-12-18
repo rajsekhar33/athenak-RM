@@ -1,5 +1,7 @@
 # Lagrangian Tracer Particles in AthenaK
 
+[Method and software references](references.md#lagrangian-tracers)
+
 The module requires a 2-D or 3-D mesh. Its three tracer pushers share storage,
 migration and restart machinery:
 
@@ -9,9 +11,11 @@ migration and restart machinery:
 | `lagrangian_mc` | Stochastic face selection and discrete cell-center jumps |
 | `ito_2` | Continuous stochastic displacement from interpolated flux moments |
 
-The MC approach follows [Genel et al. (2013)](https://arxiv.org/abs/1305.2195);
-the Ito method is motivated by
-[Moseley, Teyssier & Abel (2026)](https://arxiv.org/abs/2604.23041).
+The MC approach follows the AREPO tracer method of
+[Genel et al. (2013)](https://arxiv.org/abs/1305.2195).
+[Moseley, Teyssier & Abel (2026)](https://arxiv.org/abs/2604.23041) introduced
+the Itô tracer method. They compared Itô tracers in mini-RAMSES with MC
+tracers in RAMSES.
 
 ## Configuration and Fresh Initialization
 
@@ -168,7 +172,9 @@ contributions, not a general representation of arbitrary density source
 terms or every operator-split process.
 
 MHD's `CopyCons()` also maintains RK4 conserved and face-field accumulators
-after stage 1 as part of the fluid integrator.
+after stage 1 as part of the fluid integrator. The two-register recurrence
+follows [Ketcheson (2010), Algorithm 3 and Table 2](https://doi.org/10.1016/j.jcp.2009.11.006)
+and the corresponding [Athena++](https://doi.org/10.3847/1538-4365/ab929b) integrator.
 
 With `ito2_enforce_locality_dt = true`, the post-integrator particle task
 computes `dtnew = dt_current / (4 * max_abs_cminus)` over active cells and
@@ -257,6 +263,9 @@ Sources: [particle AMR transfer](../src/particles/particles_amr.cpp),
 [mesh lifecycle hooks](../src/mesh/mesh_refinement.cpp).
 
 ## Deterministic Random Draws
+
+MC and Itô draws use the 64-bit mixing function from Sebastiano Vigna’s
+SplitMix64, based on [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195).
 
 Physical pushers use stateless hashes, with `random_seed = -1` on every rank
 by default. For a fixed tag, cycle and seed:
