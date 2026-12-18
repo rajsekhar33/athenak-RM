@@ -57,9 +57,9 @@ limiting, not Monte Carlo particles. Both limiters return zero for opposing
 slopes; for same-sign slopes, van Leer uses their harmonic combination while
 MC bounds their centered average by twice the smaller magnitude.
 
-The C version of Athena uses the face-normal magnetic field and van Leer
-limiting. AthenaPK uses MC limiting with a cell-centered magnetic field.
-AthenaK uses the constrained-transport face field with either limiter.
+Both options use the face-normal magnetic field from constrained transport.
+The van Leer option follows the face stencil in the C version of Athena.
+The MC option uses the transverse slope limiter found in AthenaPK.
 
 Explicit conduction contributes to the energy flux in the ordinary RK update.
 Its conservative density-aware timestep bound uses
@@ -276,20 +276,13 @@ They are development/validation tools, not required to build or use conduction.
 - **Cowie & McKee (1977)**, *The evaporation of spherical clouds in a hot gas.
   I. Classical and saturated mass loss rates*, ApJ 211, 135–146.
   [DOI](https://doi.org/10.1086/154911). Physical saturated-flux scale.
-- **Meyer, Balsara & Aslam (2012)**, *A second-order accurate Super TimeStepping
-  formulation for anisotropic thermal conduction*, MNRAS 422, 2102–2115.
-  [Article](https://academic.oup.com/mnras/article/422/3/2102/1042639),
-  [2013 erratum](https://academic.oup.com/mnras/article/428/2/1855/1000287).
-  Early RKL formulation, with the printed corrections taken into account.
-- **Meyer, Balsara & Aslam (2014)**, *A stabilized Runge–Kutta–Legendre method
-  for explicit super-time-stepping of parabolic and mixed equations*,
-  JCP 257, 594–626. [DOI](https://doi.org/10.1016/j.jcp.2013.08.021).
-  RKL stability polynomial and recurrence.
 - **Vaidya et al. (2017)**, *Scalable explicit implementation of anisotropic
   diffusion with Runge–Kutta–Legendre super-time-stepping*,
   MNRAS 472, 3147–3160. [Paper](https://arxiv.org/html/1702.05487v2).
-  The PLUTO calculations illustrate RKL conduction and the interpolation
-  between classical and saturated heat fluxes.
+  PLUTO’s equation (2) interpolates between classical and saturated fluxes.
+  Section 4.1.2 describes the saturated sawtooth benchmark.
+- [Mignone et al. (2012), Appendix A](https://doi.org/10.1088/0067-0049/198/1/7)
+  give the PLUTO donor-pressure rule for the saturated flux at a cell face.
 - [Albery & Pittard (2026)](https://arxiv.org/abs/2611.05086) describe thermal-mode
   damping tests on three-dimensional grids in Athena++ (§6.1).
 

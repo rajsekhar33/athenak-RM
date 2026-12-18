@@ -114,8 +114,6 @@ Cartesian centered approach described by
 [Kempf, Rincon & Clerc (2023), Appendix B, for IDEFIX](https://arxiv.org/html/2306.12460v2#A2).
 The face stress and work fluxes follow the C version of Athena
 ([Parrish et al. 2012, Appendix A](https://arxiv.org/abs/1201.0754)).
-[GIZMO](https://arxiv.org/abs/1602.07703) provides a mesh-free formulation
-of viscous momentum and energy exchange.
 
 At each face, density and velocity are arithmetic averages, normal B is the
 current CT face field, and transverse B is averaged from adjacent cell-centered
@@ -156,8 +154,6 @@ continuum precedent in
 These references supply the continuum formulation. The finite-volume stencil
 is evaluated in the [verification tests](#physical-verification).
 
-Related approaches include the Pencil Code’s finite-difference hyperviscosity
-and [MURaM’s slope-limited diffusion](https://arxiv.org/abs/1609.09818).
 AthenaK applies the fourth-order stress through finite-volume fluxes.
 
 For constant `mu4`, the extra mechanical-work term is
@@ -199,10 +195,6 @@ The zero-hyperviscosity path retains the ordinary-viscosity timestep arithmetic.
 
 The driver places an RKL2 half-sweep on either side of the fluid update.
 Hydro/MHD STS tasks reuse the conservative flux and boundary exchange paths.
-RKL methods and their application to viscosity are described by
-[Meyer, Balsara & Aslam (2014)](https://www.sciencedirect.com/science/article/pii/S0021999113005597);
-see also [Vaidya et al. (2017)](https://arxiv.org/abs/1702.05487)
-for anisotropic-diffusion STS.
 
 STS uses the same stress discretization with the following safeguards:
 

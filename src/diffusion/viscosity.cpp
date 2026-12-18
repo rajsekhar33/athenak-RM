@@ -327,8 +327,10 @@ void Viscosity::AddViscousFluxes(const DvceArray5D<Real> &w0, const EOS_Data &eo
 
 //----------------------------------------------------------------------------------------
 //! \brief Fourth-order constant-dynamic hyperstress and ideal-gas energy flux.
-// Continuum multipolar work balance: Necas, Novotny & Silhavy (1989),
-// eqs. 2.12/2.26. This centered FV adaptation is not a copied published scheme.
+// Fourth-order member of the hyperstress family in Haugen & Brandenburg
+// (2004), Eqs. (2)-(5), with a constant dynamic coefficient.
+// The finite-volume energy flux uses the higher-stress work balance of
+// Nečas, Novotný & Šilhavý (1989), Eq. (2.12) and Example 2.21.
 // tau_ij=-2*mu*Lap(S_ij), J_j=2*mu*S_ab*partial_j(S_ab), with summed a,b.
 // Add -tau_ij to momentum flux and -(v_i*tau_ij+J_j) to total-energy flux.
 // The periodic force is globally dissipative. The matched semidiscrete heat
@@ -552,12 +554,10 @@ void Viscosity::AddViscousFluxIso(const DvceArray5D<Real> &w0, const EOS_Data &e
 //----------------------------------------------------------------------------------------
 //! \fn void AddViscousFluxAniso
 //  \brief Centered parallel Braginskii stress and conservative face work.
-// DIAGNOSTIC centered transverse reconstruction: Kempf, Rincon & Clerc (2023),
-// Appendix B, https://arxiv.org/abs/2306.12460. This is a local candidate, not
-// an unconditional positivity guarantee. Conservative face stress/work retain
-// the Athena-C form; no pairwise work veto or heating redistribution is added.
-// Explicit and RKL2 uniform-grid MHD integration are under validation.
-// The constructor continues to reject mesh refinement.
+// Braginskii (1965) parallel stress with the centered Cartesian gradients
+// of IDEFIX (Kempf, Rincon & Clerc 2023, Appendix B). Face stress and work
+// follow Athena (C), Parrish et al. (2012), Appendix A.
+// Local heating need not be positive with this uniform-grid stencil.
 
 void Viscosity::AddViscousFluxAniso(const DvceArray5D<Real> &w0, const EOS_Data &eos,
     const DvceFaceFld4D<Real> &bface, const DvceArray5D<Real> &bcc,
@@ -676,8 +676,8 @@ void Viscosity::NewTimeStep(const DvceArray5D<Real> &w0, const EOS_Data &eos_dat
     }
     Real rate = 2.0*nu_iso*(inv_dx2_sum + inv_dx2_max/3.0);
     if (nu_aniso > 0.0) {
-      // Berlok et al. (2020), eq. 52: 2*d*nu/dx_min^2; include the
-      // longitudinal eigenvalue factor 4/3. Mesh::NewTimeStep applies CFL.
+      // Start from the AREPO bound (Berlok et al. 2020, Eq. 52), 2*d*nu/dx_min^2.
+      // Include the longitudinal factor 4/3 here. Mesh::NewTimeStep applies CFL.
       // Add rates when both viscosities act, rather than taking separate minima.
       const int ndim = pmy_pack->pmesh->three_d ? 3 :
                        (pmy_pack->pmesh->multi_d ? 2 : 1);
