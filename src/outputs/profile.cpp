@@ -120,6 +120,8 @@ ProfileOutput::ProfileOutput(ParameterInput *pin, Mesh *pm, OutputParameters op)
 //! \fn void ProfileOutput::LoadOutputData()
 //  \brief bins cells by the chosen coordinate and accumulates weighted sums of the
 //  profiled variable and of the weight itself, in each bin.
+//  The ScatterView accumulation follows Drummond B. Fielding's AthenaK
+//  PDFOutput::LoadOutputData in pdf.cpp.
 
 void ProfileOutput::LoadOutputData(Mesh *pm) {
   // Calculate derived variable, if required

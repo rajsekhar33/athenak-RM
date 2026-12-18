@@ -6,10 +6,8 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file marching_cubes.hpp
-//!       Implelmented by Lachlan Lancaster, working off of the Cython implementation in
-//!       the scikit-image library (https://github.com/scikit-image/scikit-image/blob/v0.23.2/skimage/measure/_marching_cubes_lewiner.py),
-//!       which itself is based on the Thomas Lewiner et al. 2003 implementation
-//!       (http://thomas.lewiner.org/pdfs/marching_cubes_jgt.pdf).
+//! Lachlan Lancaster adapted Almar Klein's scikit-image 0.23.2 Cython
+//! implementation (skimage/measure/_marching_cubes_lewiner_cy.pyx) for AthenaK.
 //!       The method is topologically correct at all spacings
 
 #include <cmath>
@@ -504,6 +502,8 @@ Real add_triangle(const char *trig, char n, Cube cube) {
   return area;
 }
 
+// MC33 case dispatch and ambiguity tests follow Lewiner et al. (2003)
+// through scikit-image 0.23.2 (van der Walt et al. 2014).
 KOKKOS_INLINE_FUNCTION
 Real process_cube(Cube cube) {
   unsigned char index = 0;
