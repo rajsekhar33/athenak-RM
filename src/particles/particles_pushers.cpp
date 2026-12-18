@@ -17,10 +17,10 @@
 #include "globals.hpp"
 
 namespace {
-// Deterministic hashed pseudo-random draws (splitmix64-derived), used instead of a
-// stateful RNG pool so that particle randomness depends only on (tag, cycle, seed,
-// stream) -- never on thread scheduling or draw order -- and is therefore exactly
-// reproducible across a restart.
+// Both uniform draws below mix a key built from the particle tag, cycle,
+// seed and draw index. The key is independent of thread scheduling.
+// The finalizer is David Stafford's Mix13 from Sebastiano Vigna's SplitMix64
+// (Steele, Lea & Flood 2014 describe the SplitMix family).
 KOKKOS_INLINE_FUNCTION
 Real StatelessUniform01(const int tag, const int ncycle, const int64_t base_seed,
                         const int stream) {
@@ -249,7 +249,8 @@ void Particles::PushLagrangianTracer() {
 
 //----------------------------------------------------------------------------------------
 //! \fn void Particles::PushLagrangianMC
-//! \brief push with Lagrangian Monte Carlo method (Genel+ 2013, MNRAS.435.1426G)
+//! \brief Monte Carlo tracer transfer following AREPO (Genel et al. 2013, Sec. 2.2).
+//! Each outgoing face draws from the mass remaining after the preceding faces.
 //         WARNING: this implementation may not work well with AMR
 
 void Particles::PushLagrangianMC() {
@@ -350,22 +351,9 @@ void Particles::PushLagrangianMC() {
       // save parity of current zone stored as (i_isodd,j_isodd,k_isodd) * 8
       pi(PLASTMOVE,p) = 32 * (ip % 2) + 16 * (jp % 2) + 8 * (kp % 2);
 
-      // Genel+2013 Sec 2.2 "Monte Carlo tracers": each face is checked in
-      // sequence against a reduced mass mtilde that starts at the cell's mass
-      // and has each already-checked face's outflow subtracted before the
-      // NEXT face's probability is computed. p_j = raw_j / mtilde is then a
-      // conditional probability (escape via face j, given the particle didn't
-      // already escape via an earlier face), which is naturally bounded to
-      // <=1 as long as the cumulative outflow checked so far never exceeds the
-      // cell's own mass -- unlike computing all six probabilities independently
-      // from the SAME initial mass and summing them, which has no such
-      // guarantee and can see a combined probability above 1 whenever a
-      // near-vacuum donor cell sits next to a fast, dense neighbor.
-      // If mtilde is driven to exactly zero by earlier faces (cumulative
-      // outflow checked so far already accounts for the cell's entire mass),
-      // any remaining face's escape probability saturates at 1, mirroring
-      // Genel+2013's explicit handling of forcing the last neighbor's
-      // probability to 1 to dispose of any residual mass/round-off.
+      // Genel et al. (2013), Eq. (1): test each outgoing face against the
+      // donor mass remaining after the preceding faces. The local cap sets
+      // the conditional probability to one if this face exhausts that mass.
       Real raws[6] = {raw1L, raw1R, raw2L, raw2R, raw3L, raw3R};
       bool axis_active[6] = {true, true, multi_d, multi_d, three_d, three_d};
       Real mtilde = mass;
@@ -408,14 +396,9 @@ void Particles::PushLagrangianMC() {
 
 //----------------------------------------------------------------------------------------
 //! \fn void Particles::PushIto2
-//! \brief Continuous Ito-2 tracer using moments of the MC transition kernel,
-//! cloud-in-cell (CIC) interpolated onto the particle's actual position. Moseley,
-//! Teyssier & Abel 2026 (arXiv:2604.23041), Sec 3.1, "Particle interpolation method":
-//! the per-cell drift/diffusion coefficients (their Eqs 28-29) should be CIC-interpolated
-//! onto the particle position, the same way PushLagrangianTracer CIC-interpolates
-//! velocity -- nearest-grid-point (their term) is "much noisier by nature". Unlike MC
-//! (correctly cell-attached, not interpolated, by the definition of that method), Ito-2
-//! is a continuous-position tracer and needs this.
+//! \brief Continuous Ito-2 tracer following Moseley, Teyssier & Abel (2026,
+//! arXiv:2604.23041v3). Interpolate the displacement moments from Eqs. (28)-(29)
+//! to the particle by cloud-in-cell weighting (Sec. 3.2, mini-RAMSES).
 
 void Particles::PushIto2() {
   auto &indcs = pmy_pack->pmesh->mb_indcs;
@@ -511,9 +494,8 @@ void Particles::PushIto2() {
       }
     }
 
-    // Per Moseley+2026 Sec 3.1: compute the per-cell moments (their Eqs 28-29) once
-    // per corner cell, then CIC-interpolate those already-derived quantities onto the
-    // particle position -- not the raw face probabilities or fluxes.
+    // Form the moments in each corner cell before interpolating them to the
+    // particle (Moseley et al. 2026, Sec. 3.2).
     Real cminus1 = 0.0, cminus2 = 0.0, cminus3 = 0.0;
     Real cplus1 = 0.0, cplus2 = 0.0, cplus3 = 0.0;
     Real variance1 = 0.0, variance2 = 0.0, variance3 = 0.0;
@@ -848,8 +830,7 @@ TaskStatus Particles::AdjustMeshRefinement(Driver *pdriver, int stage) {
         // Add 1 to differentiate from the seed used in PushLagrangianMC
         int64_t det_seed = pi(PTAG,p) * 7919 + ncycle * 104729 + rseed + 1;
 
-        // Hash-based pseudo-random number generation (splitmix64 algorithm)
-        // Fast, stateless, device-compatible alternative to Kokkos random pool
+        // Same Mix13 finalizer as StatelessUniform01 (Vigna's SplitMix64).
         uint64_t z = static_cast<uint64_t>(det_seed);
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
         z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;

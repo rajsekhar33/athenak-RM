@@ -176,10 +176,6 @@ conditions and the global number of selected cells.
 
 ## Sampling, uncertainty and cost
 
-[Sadhukhan et al. (2021)](https://doi.org/10.21105/joss.02185) describe fastSF,
-a parallel code for structure functions of turbulent fields. AthenaK estimates
-these moments during the simulation by sampling cell pairs.
-
 The estimator separates pairs into those within one MeshBlock (E1) and those
 across MeshBlocks (E2). E1 samples local lags and anchors. E2 pairs local anchors
 with a globally shared sample of cells. Inverse sampling probabilities weight
@@ -216,8 +212,9 @@ with a short timing run, inspect replicate uncertainty and increase budgets
 where needed. Higher-order moments generally require more samples.
 
 Draws are determined by the seed, output number, layout and replicate indices.
-Counter-based sampling uses the 64-bit mixing function from Sebastiano Vigna’s
-SplitMix64, based on [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195).
+Counter-based sampling uses David Stafford’s Mix13 finalizer from Sebastiano Vigna’s
+SplitMix64. [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195)
+describe the SplitMix family.
 The diagnostic leaves the simulation’s random-number state unchanged.
 Restarted outputs continue their file numbering.
 `timing = true` reports sampling times. `kernel = auto` chooses a shared-memory

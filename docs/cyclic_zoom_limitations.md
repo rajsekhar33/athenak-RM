@@ -1,11 +1,5 @@
 # Cyclic zoom: scope and current limitations
 
-[Method and software references](references.md#cyclic-zoom)
-
-[Guo et al. (2025)](https://arxiv.org/abs/2504.16802) vary the inner radius of
-the active domain to follow accretion and feedback across a wide range of
-scales. The restrictions below apply only to cyclic zoom.
-
 ## Supported scope versus explicit guards
 
 Cyclic zoom requires a three-dimensional mesh and hydro, MHD and/or radiation.
