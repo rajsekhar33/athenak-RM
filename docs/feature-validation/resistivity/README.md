@@ -1,5 +1,7 @@
 # Ohmic resistivity validation
 
+[Benchmark sources and numerical methods](../../references.md#ohmic-resistivity)
+
 These tests measure magnetic diffusion and the accompanying conversion of
 magnetic energy into thermal energy in ideal-gas MHD. Magnetic diffusivity
 `eta_ohm` has units of length squared per time. AthenaK uses magnetic energy

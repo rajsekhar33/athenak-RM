@@ -1,5 +1,7 @@
 # Temperature-dependent viscosity validation
 
+[Benchmark sources and numerical methods](../../references.md#viscosity)
+
 These tests measure momentum diffusion and conversion of kinetic energy to
 heat for dynamic viscosity $\mu=\mu_0 T^{5/2}$, with kinematic viscosity
 $\nu=\mu/\rho$. The gas is Newtonian and ideal, with $\gamma=5/3$ and code
@@ -74,7 +76,7 @@ the ideal-MHD residual; two short steps extrapolate to the initial derivative.
 An independent tensor-form face-flux evaluation checks the discretization,
 while analytic continuum derivatives check spatial convergence. The dynamic
 coefficient uses arithmetic face averaging, as in the centered branch of
-[IDEFIX's Braginskii operator](https://github.com/idefix-code/idefix/blob/aee4e07775be9061ce6d48f169e9a1b248e9a949/src/fluid/braginskii/bragViscosity.hpp).
+[IDEFIX’s Braginskii operator](../../references.md#viscosity).
 
 For isotropic and parallel stresses in 2D and 3D, CPU/GPU momentum and energy-work
 residual errors are below 1.02e-9 relative/scaled. Doubling resolution from 16 to

@@ -1,40 +1,12 @@
-# On-the-fly Spatial Profiles and (Region-Restricted) PDFs in AthenaK
+# Spatial profiles and probability distributions
 
-This note documents two on-the-fly output features added on top of the existing
-PDF output (`file_type = pdf`): a new spatial **Profile** output
-(`file_type = prof`) and an optional **spatial region restriction** usable by
-both `prof` and `pdf`. Both reuse the same Kokkos `ScatterView`-based
-binning/reduction machinery, and both write a compact **binary** file format
-(not ASCII) so large 2D PDFs stay cheap to write and read.
+[Method and software references](references.md#profiles-and-histograms)
 
-## Motivation
-
-Computing a spatial profile (e.g. mean density vs. `x1`) or a joint PDF of two
-variables has historically meant dumping full 3D snapshots and post-processing
-them in Python. That is expensive and limited to whatever snapshot cadence was
-saved. These two output types compute the same quantities **during the run**,
-at their own output cadence, with no snapshot required.
-
-## Where the Code Lives
-
-- `src/outputs/outputs.hpp`
-  - `OutputParameters`: new fields `coord_axis`, `radial_type`, `cyl_axis`,
-    `xc`/`yc`/`zc` (profile-only), and `x1_min`/`x1_max`/`x2_min`/`x2_max`/
-    `x3_min`/`x3_max` (shared region restriction, used by both `pdf` and `prof`).
-  - `ProfileData` / `ProfileOutput`: new struct/class for the profile output,
-    modeled directly on the existing `PDFData`/`PDFOutput`.
-- `src/outputs/outputs.cpp`
-  - `ParseRegionRestriction()`: reads the six optional region bounds, each
-    defaulting to the full mesh extent on that axis (so "not set" is a true
-    no-op, not a special case in the per-cell kernel).
-  - New `prof` branch in the `Outputs` constructor: parses `coord_axis`,
-    `radial_type`/`cyl_axis` (only relevant when `coord_axis = r`), and
-    `xc`/`yc`/`zc`, then constructs a `ProfileOutput`.
-- `src/outputs/profile.cpp` (new file): `ProfileOutput`'s
-  `LoadOutputData()`/`WriteOutputFile()`.
-- `src/outputs/pdf.cpp`: unchanged except for the region-restriction mask added
-  to the existing binning kernel.
-- `src/CMakeLists.txt`: registers `outputs/profile.cpp`.
+Spatial profiles (`file_type = prof`) and histograms (`file_type = pdf`) accumulate
+statistics directly from the simulation state at the requested output cadence.
+Each output can be restricted to a rectangular region of the mesh. The profile
+output uses the parallel binning scheme from Drummond B. Fielding’s AthenaK
+PDF implementation.
 
 ## `prof`: Spatial Profile Output
 
@@ -59,7 +31,9 @@ id            = dens_vs_x1
 
 ### Radial profiles
 
-`coord_axis = r` additionally requires `radial_type`:
+For `coord_axis = r`, `radial_type` defaults to `spherical`. The first example
+measures the mass-weighted internal-energy density (`hydro_w_e`) in spherical
+shells. The second measures density in cylindrical shells around x3.
 
 ```ini
 <output3>                      # spherical: r = distance from (xc,yc,zc)
@@ -67,12 +41,16 @@ file_type     = prof
 variable      = hydro_w_e
 coord_axis    = r
 radial_type   = spherical
-xc = 0.5   yc = 0.5   zc = 0.5
-bin_min = 1e-3   bin_max = 1.0   nbin = 64
+xc = 0.5
+yc = 0.5
+zc = 0.5
+bin_min = 1e-3
+bin_max = 1.0
+nbin = 64
 logscale      = true
 mass_weighted = true
 dt            = 0.1
-id            = press_vs_r
+id            = eint_vs_r
 
 <output4>                      # cylindrical: R = distance from an axis through (xc,yc,zc)
 file_type     = prof
@@ -80,16 +58,18 @@ variable      = hydro_w_d
 coord_axis    = r
 radial_type   = cylindrical
 cyl_axis      = x3             # x1 | x2 | x3 -- the symmetry axis
-xc = 0.0   yc = 0.0
-bin_min = 0.01   bin_max = 5.0   nbin = 50
+xc = 0.0
+yc = 0.0
+bin_min = 0.01
+bin_max = 5.0
+nbin = 50
 logscale      = true
 dt            = 0.1
 id            = dens_vs_cylr
 ```
 
-`xc`/`yc`/`zc` default to `0.0` (the coordinate origin) if omitted. Unlike
-`athena_research`'s Python-side `r`/`R` data functions (fixed at the origin,
-see "Cross-checking" below), the C++ side supports an arbitrary center.
+The centre `(xc,yc,zc)` defaults to `(0,0,0)`. For a cylindrical profile
+around x3 the radius is `sqrt((x1-xc)^2 + (x2-yc)^2)`.
 
 ### Output files
 
@@ -102,13 +82,8 @@ see "Cross-checking" below), the C++ side supports an arbitrary center.
 
 ## Region Restriction (`pdf` and `prof`)
 
-Both output types accept six independent, optional bounds:
-
-```ini
-x1_min = -0.5   x1_max = 0.5    # each optional; unset axes default to the
-x2_min = ...    x2_max = ...    # full mesh extent on that axis, i.e. no
-x3_min = ...    x3_max = ...    # restriction
-```
+Both output types accept independent bounds `x1_min`, `x1_max`, `x2_min`,
+`x2_max`, `x3_min` and `x3_max`. An omitted bound defaults to the mesh edge.
 
 A cell is included only if its cell-center coordinate falls inside all three
 ranges. This is useful for, e.g., a PDF restricted to a post-shock slab, or a
@@ -119,10 +94,17 @@ profile restricted to a transverse core region.
 file_type     = pdf
 variable      = hydro_w_d
 variable_2    = hydro_w_e
-bin_min = 1e-2   bin_max = 1e2   nbin = 100   logscale = true
-bin2_min = 1e-2  bin2_max = 1e2  nbin2 = 100  logscale2 = true
+bin_min = 1e-2
+bin_max = 1e2
+nbin = 100
+logscale = true
+bin2_min = 1e-2
+bin2_max = 1e2
+nbin2 = 100
+logscale2 = true
 mass_weighted = true
-x1_min = -0.5   x1_max = 0.5
+x1_min = -0.5
+x1_max = 0.5
 dt            = 0.1
 id            = rho_e_pdf_slab
 ```
@@ -138,14 +120,7 @@ payload is raw, native-byte-order `Real` values (row-major for the 2D PDF
 case) — `size of Real` in the header tells you whether that's 4 or 8 bytes
 (depends on whether `SINGLE_PRECISION_ENABLED` was set at build time).
 
-**Why binary, not ASCII:** the previous ASCII writer called `fprintf` once per
-scalar value. That cost is negligible for a profile/1D-PDF (`O(nbin)` values)
-but grows quadratically with resolution for a 2D PDF (`O(nbin*nbin2)` — e.g.
-40,000 individual `fprintf` calls at 200x200 bins). A single `fwrite` of the
-whole contiguous array replaces all of that, and is also more compact on disk
-(~8 raw bytes/value vs. ~13 ASCII bytes/value).
-
-Minimal Python reader:
+Example for a double-precision payload
 
 ```python
 import struct
@@ -169,21 +144,12 @@ if 1D) in row-major order; `prof`'s per-dump payload is the three
 `sum_weight`/`sum_weight_times_var`/`mean` arrays back-to-back, each
 `nbin+2` values.
 
-## Cross-checking
+## Snapshot comparison
 
-Validated end-to-end against an independent computation from a raw `.bin` mesh
-snapshot of the same run, using the `athena_research` package's own histogram
-and profile operations (`set_profile`, `set_radial`, `set_radial_cyl`,
-`set_dist2d`) rather than a hand-rolled comparison — all four matched to
-within the ~1e-7 float32 precision floor of AthenaK's `.bin` mesh format (which
-downcasts field data to `float` on disk, unlike this on-the-fly output, which
-computes from double-precision in-memory data directly).
-
-`athena_research`'s `r`/`R` radial coordinates are fixed at the origin (not
-configurable), so a center other than `(0,0,0)` cannot be cross-checked
-directly against that package as-is — the C++ side's `xc`/`yc`/`zc` still work
-correctly for such cases, this is purely a limitation of what the comparison
-tooling supports.
+A comparison with the same state saved in a single-precision mesh snapshot
+covered Cartesian, spherical and cylindrical profiles and a joint histogram.
+The four comparisons agreed to about `1e-7`, the precision of the stored fields.
+The radial comparisons used the coordinate origin as the centre.
 
 ## Common Gotchas
 
