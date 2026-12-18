@@ -1,5 +1,7 @@
 # Viscosity
 
+[Method and software references](references.md#viscosity)
+
 Newtonian Hydro and MHD support constant isotropic kinematic shear viscosity.
 Uniform-grid Newtonian MHD also supports leading parallel Braginskii viscosity
 with ideal or isothermal equations of state. Set `nu_iso` and/or `nu_aniso`
@@ -109,13 +111,18 @@ Here `Delta_p = p_perpendicular - p_parallel`; papers using `Pi` in the
 momentum flux write `Pi = -tau`. The implementation uses centered normal and
 transverse velocity derivatives without a slope limiter, following the
 Cartesian centered approach described by
-[Kempf, Rincon & Clerc, Appendix B](https://arxiv.org/html/2306.12460v2#A2).
+[Kempf, Rincon & Clerc (2023), Appendix B, for IDEFIX](https://arxiv.org/html/2306.12460v2#A2).
+The face stress and work fluxes follow the C version of Athena
+([Parrish et al. 2012, Appendix A](https://arxiv.org/abs/1201.0754)).
+[GIZMO](https://arxiv.org/abs/1602.07703) provides a mesh-free formulation
+of viscous momentum and energy exchange.
+
 At each face, density and velocity are arithmetic averages, normal B is the
 current CT face field, and transverse B is averaged from adjacent cell-centered
 fields. The momentum flux receives `-tau`; ideal-gas total energy receives
 the matching conservative work flux `-v_face dot tau`. Explicit and RKL2 use the same
-operator with current-stage fields. Braginskii damping, heating and RKL2
-benchmarks are also described by
+operator with current-stage fields. The AREPO benchmarks for Braginskii
+damping, heating and RKL2 are described by
 [Berlok, Pakmor & Pfrommer (2020)](https://arxiv.org/abs/1911.05694).
 Those benchmarks use a moving mesh; AthenaK uses the Cartesian face-flux
 discretization above.
@@ -145,9 +152,13 @@ Their simulations use sixth-order hyperviscosity and an isothermal EOS;
 AthenaK uses the fourth-order specialization with ideal-gas energy evolution.
 Higher-stress mechanical work in an ideal-gas total-energy balance has a
 continuum precedent in
-[Necas, Novotny & Silhavy (1989), equation 2.12 and Example 2.21](https://dml.cz/bitstream/handle/10338.dmlcz/106776/CommentatMathUnivCarol_030-1989-3_14.pdf).
+[Nečas, Novotný & Šilhavý (1989), equation 2.12 and Example 2.21](https://dml.cz/bitstream/handle/10338.dmlcz/106776/CommentatMathUnivCarol_030-1989-3_14.pdf).
 These references supply the continuum formulation. The finite-volume stencil
 is evaluated in the [verification tests](#physical-verification).
+
+Related approaches include the Pencil Code’s finite-difference hyperviscosity
+and [MURaM’s slope-limited diffusion](https://arxiv.org/abs/1609.09818).
+AthenaK applies the fourth-order stress through finite-volume fluxes.
 
 For constant `mu4`, the extra mechanical-work term is
 `J = mu4 grad(S:S)`. Including it yields the continuum heat production

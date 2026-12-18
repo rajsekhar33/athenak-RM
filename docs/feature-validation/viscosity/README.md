@@ -1,5 +1,7 @@
 # Viscosity validation
 
+[Benchmark sources and numerical methods](../../references.md#viscosity)
+
 These tests ask three physical questions: does viscosity remove the correct
 velocity gradients, does the lost kinetic energy become heat in the correct
 places, and does accelerated time integration preserve that evolution?

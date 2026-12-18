@@ -1,8 +1,6 @@
 # Lagrangian Tracer Particles in AthenaK
 
-Implementation reference checked against public `main` commit `366a172a`
-(2026-09-15). This describes the code and the scope of recorded tests, not a
-proof of accuracy for every flow, boundary condition, or integrator combination.
+[Method and software references](references.md#lagrangian-tracers)
 
 The module requires a 2-D or 3-D mesh. Its three tracer pushers share storage,
 migration and restart machinery:
@@ -13,9 +11,11 @@ migration and restart machinery:
 | `lagrangian_mc` | Stochastic face selection and discrete cell-center jumps |
 | `ito_2` | Continuous stochastic displacement from interpolated flux moments |
 
-The MC approach follows [Genel et al. (2013)](https://arxiv.org/abs/1305.2195);
-the Ito method is motivated by
-[Moseley, Teyssier & Abel (2026)](https://arxiv.org/abs/2604.23041).
+The MC approach follows the AREPO tracer method of
+[Genel et al. (2013)](https://arxiv.org/abs/1305.2195).
+[Moseley, Teyssier & Abel (2026)](https://arxiv.org/abs/2604.23041) introduced
+the Itô tracer method. They compared Itô tracers in mini-RAMSES with MC
+tracers in RAMSES.
 The implementation details and limitations below do not constitute validation
 of every method or result in those papers.
 
@@ -175,8 +175,9 @@ contributions, not a general representation of arbitrary density source
 terms or every operator-split process.
 
 MHD's `CopyCons()` also maintains RK4 conserved and face-field accumulators
-after stage 1. This is fluid-integrator machinery independent of tracers;
-it does not establish stability of every MHD+RK4 problem.
+after stage 1 as part of the fluid integrator. The two-register recurrence
+follows [Ketcheson (2010), Algorithm 3 and Table 2](https://doi.org/10.1016/j.jcp.2009.11.006)
+and the corresponding [Athena++](https://doi.org/10.3847/1538-4365/ab929b) integrator.
 
 With `ito2_enforce_locality_dt = true`, the post-integrator particle task
 computes `dtnew = dt_current / (4 * max_abs_cminus)` over active cells and
@@ -267,6 +268,9 @@ Sources: [particle AMR transfer](../src/particles/particles_amr.cpp),
 
 ## Deterministic Random Draws
 
+MC and Itô draws use the 64-bit mixing function from Sebastiano Vigna’s
+SplitMix64, based on [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195).
+
 Physical pushers use stateless hashes, with `random_seed = -1` on every rank
 by default. For a fixed tag, cycle and seed:
 
@@ -356,27 +360,17 @@ Sources: [diagnostic output](../src/outputs/bin_prtcl.cpp),
 [fluid reader](../src/mesh/build_tree.cpp),
 [driver ordering](../src/driver/driver.cpp).
 
-## Validation Scope at Integration
+## Tracer validation
 
-This is an integration evidence summary, not exhaustive coverage or a fresh
-full four-mode rerun on `366a172a`:
+The [particle tests](../tst/test_suite/imported_features) exercise advection and
+restart. Additional checks of revision `366a172a` covered 57 boundary cases
+and one geometry case on two GPUs, diode and AMR boundaries, restarts with
+super-time-stepping and turbulence, and checkpoint formats. Across 16 parent
+groups, MC allocation followed the child masses after prolongation and
+excluded a uniform allocation.
 
-- Earlier-base standard suites recorded CPU 232 passed/15 expected skips,
-  MPI-CPU 52 passed in single-host and two-node runs, and single-GPU 54 passed.
-  Functional matrices and isolated GPU OOM reruns supplied additional evidence.
-- The exact candidate later committed as `366a172a` passed targeted two-GPU
-  job 13750687: 57 boundary cases plus one geometry case. Job 13741451 passed
-  targeted diode/AMR, STS/turbulence restart, checkpoint-format and MC allocation
-  checks. MC analysis accepted post-prolongation child masses and rejected
-  uniform allocation across 16 parent groups.
-- Twelve positive-oblique SMR cases had reload-only, one-level `PLASTLEVEL`
-  differences. The checks validate reconstruction from the current owner;
-  they do not require all four integer rows to match bitwise.
-- The broader job 13733251 timed out; it is not a full-suite pass.
-
-Integration-specific launchers and artifacts remain in the maintainer's
-scratch handoff, not this repository. The existing
-[imported-feature tests](../tst/test_suite/imported_features) are not a portable
-replacement for that entire boundary/AMR/checkpoint matrix. Packaging the new
-checks remains follow-up work. Historical paper comparisons are not presented
-here as certification of this integration.
+In twelve positive-oblique SMR cases the reconstructed `PLASTLEVEL` differed
+by one level on reload. The check used the particle’s current owner to verify
+the reconstructed level. The earlier baseline suites recorded 232 CPU passes
+and 15 expected skips, 52 MPI-CPU passes on both single and multiple hosts,
+and 54 GPU passes. The broader multi-GPU suite was incomplete.
