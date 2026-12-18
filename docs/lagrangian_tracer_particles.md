@@ -13,7 +13,8 @@ See [Verification](#verification) below for test figures, and the
 results by code revision, source locations, data and plotting instructions.
 
 - `pusher = lagrangian_mc`: flux-based stochastic cell-jump tracer, after
-  Genel et al. 2013 (arXiv:1305.2195). After each hydro/MHD update, each
+  the AREPO method of [Genel et al. (2013), §2.2](https://arxiv.org/abs/1305.2195).
+  After each hydro/MHD update, each
   particle uses the mass fluxes through the faces of its current cell to
   choose whether it jumps to a neighboring cell. In expectation, particles
   sample the same mass transport as the finite-volume fluid update.
@@ -25,10 +26,6 @@ results by code revision, source locations, data and plotting instructions.
 - `pusher = classical` (aliases `classical_lagrangian`, `lagrangian_tracer`):
   an ordinary velocity-field tracer, using cloud-in-cell (CIC) interpolation
   of the primitive velocity onto the particle position.
-
-Genel et al. describe this MC method in AREPO. In the turbulence comparison
-of Moseley et al., mini-RAMSES evolved the Itô tracers and RAMSES evolved
-the MC tracers.
 
 Set `particle_type = mass_tracer` to select the shared tracer storage,
 boundary exchange, restart and output routines. The aliases `lagrangian_mc`
@@ -176,10 +173,9 @@ MC left/stay/right step; the square-root term supplies the matching variance.
 `xi` is a stateless uniform deviate rescaled to zero mean, unit variance
 (`sqrt(3)*(2*u - 1)`), with independent streams per coordinate.
 
-Per Moseley, Teyssier & Abel 2026 Sec. 3.1, `PushIto2()` **CIC-interpolates**
-these moments onto the particle's continuous position, rather than using a
-single nearest-grid-point cell (which the paper notes is "much noisier by
-nature"). Concretely, for each of the (up to 8) surrounding cells:
+Following [Moseley, Teyssier & Abel (2026), §3.2](https://arxiv.org/html/2604.23041v3#S3.SS2),
+`PushIto2()` interpolates the moments to the particle position using
+cloud-in-cell weights. The update uses up to eight surrounding cells.
 
 1. Compute that cell's `cminus`/`cplus`/`variance` from its own saved fluxes
    and `u0idnsaved` donor mass (skipping any cell whose donor mass is
@@ -258,8 +254,9 @@ scalar `dt` for the whole domain.
 
 ## Restart-Safe Randomness
 
-MC and Itô draws use the 64-bit mixing function from Sebastiano Vigna’s
-SplitMix64, based on [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195).
+MC and Itô draws use David Stafford’s Mix13 finalizer from Sebastiano Vigna’s
+SplitMix64. [Steele, Lea & Flood (2014)](https://doi.org/10.1145/2660193.2660195)
+describe the SplitMix family.
 
 Each draw is keyed by the particle tag `PTAG`, cycle number `ncycle` and
 `random_seed`. The key also identifies the particular draw within a cycle.

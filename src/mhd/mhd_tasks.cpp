@@ -231,6 +231,7 @@ TaskStatus MHD::CopyCons(Driver *pdrive, int stage) {
     Kokkos::deep_copy(DevExeSpace(), b1.x2f, b0.x2f);
     Kokkos::deep_copy(DevExeSpace(), b1.x3f, b0.x3f);
   } else if (pdrive->integrator == "rk4") {
+    // Athena++ RK4 storage convention: Ketcheson (2010), Algorithm 3 and Table 2.
     // RK4(4)[2S] uses u1/b1 as an accumulated second register.  Hydro performs
     // the corresponding u1 update here; MHD must update both its conserved and
     // face-centered-field registers before RKUpdate/CT form the gamma-weighted

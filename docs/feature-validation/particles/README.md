@@ -274,45 +274,45 @@ The particle implementation starts from parent `62892d08`:
 
 [Source manifest](data/source_manifest.json) records full commit IDs, all 34
 source/build paths, each changed diff-hunk header and current file SHA256.
-Hunk coordinates refer to their individual commits; links below refer to the
-documented revision.
+Hunk coordinates refer to their individual commits. Source links in the table
+point to the recorded revision `886ab25a`.
 
 | Source | Changed locations and purpose |
 | --- | --- |
-| [src/CMakeLists.txt](../../../src/CMakeLists.txt#L118) | Registers particle restart/binary output and AMR transfer translation units. |
-| [src/athena.hpp](../../../src/athena.hpp#L72) | `ParticlesIndex`: position/velocity slots and last-move/last-level bookkeeping. |
-| [src/particles/particles.hpp](../../../src/particles/particles.hpp#L28) | Type/pusher enums, storage/task APIs; `MeshRedistribution` (100) preserves records across topology changes. |
-| [src/particles/particles.cpp](../../../src/particles/particles.cpp#L27) | Constructor parses aliases, restrictions, seeds and options; `ReallocateParticles()` (198), `CreateParticleTags()` (209) maintain storage/identity. |
-| [src/particles/particles_tasks.cpp](../../../src/particles/particles_tasks.cpp#L28) | `AssembleTasks()` runs particles after fluid stages. `NewGID`, `SendCnt`, `InitRecv`, `SendP`, `RecvP`, `ClearSend`, `ClearRecv` (101–159) order migration. |
-| [src/particles/particles_pushers.cpp](../../../src/particles/particles_pushers.cpp#L25) | Stateless RNG/displacement helpers; `Push()` (62), drift compatibility (91), `PushLagrangianTracer()` (133), `PushLagrangianMC()` (251), `PushIto2()` (415), `AdjustMeshRefinement()` (649), `NewTimeStep()` (950). |
-| [src/particles/particles_amr.cpp](../../../src/particles/particles_amr.cpp#L30) | `RequireAll()`, `Bounds()` (45), `ChildDraw()` (71), `PrepareMeshRedistribution()` (86), `FinishMeshRedistribution()` (178): complete-record mapping/exchange and mass-weighted MC child selection. |
-| [src/bvals/bvals_part.cpp](../../../src/bvals/bvals_part.cpp#L32) | Periodic-coordinate, bounded-neighbor and physical-boundary helpers (32/47/61); `UpdateGID()` (82), dormant deletion helper (105), `SetNewPrtclGID()` (118); count/receive/send/unpack/cleanup methods (441/507/593/683/808/835). |
-| [src/hydro/hydro.hpp](../../../src/hydro/hydro.hpp#L110) | Saved density-flux/donor arrays, lazy enabling API and stage task. |
-| [src/hydro/hydro.cpp](../../../src/hydro/hydro.cpp#L362) | Constructor state and `SetSaveUFlxIdn()` allocate only for MC/Ito consumers. |
-| [src/hydro/hydro_fluxes.cpp](../../../src/hydro/hydro_fluxes.cpp#L247) | `Hydro::SaveFlux()` snapshots initial density and integrates fluxes with actual RK weights. |
-| [src/hydro/hydro_tasks.cpp](../../../src/hydro/hydro_tasks.cpp#L61) | Registers the saved-flux task. |
-| [src/mhd/mhd.hpp](../../../src/mhd/mhd.hpp#L157) | Corresponding MHD saved arrays/API. |
-| [src/mhd/mhd.cpp](../../../src/mhd/mhd.cpp#L489) | Corresponding MHD lazy allocation. |
-| [src/mhd/mhd_fluxes.cpp](../../../src/mhd/mhd_fluxes.cpp#L282) | `MHD::SaveFlux()` quadrature and initial donor-density snapshot. |
-| [src/mhd/mhd_tasks.cpp](../../../src/mhd/mhd_tasks.cpp#L54) | Registers saved-flux work for particle consumers. |
-| [src/pgen/pgen.hpp](../../../src/pgen/pgen.hpp#L41) | Particle restart constructor argument and shared initialization/restoration interfaces. |
-| [src/pgen/pgen.cpp](../../../src/pgen/pgen.cpp#L44) | Initialization RNG; paired restart reader (144); `InitializeLagrangianParticles()` (1260), `InitializeParticlesFromRestart()` (1408). |
-| [src/pgen/fluids/turb.cpp](../../../src/pgen/fluids/turb.cpp#L234) | Calls shared fresh-run particle initialization. |
-| [src/pgen/tests/advection.cpp](../../../src/pgen/tests/advection.cpp#L22) | Opt-in alternating AMR callback; restart-safe enrollment (51), transverse flow and shared initialization (280). |
-| [src/pgen/tests/converging_flow.cpp](../../../src/pgen/tests/converging_flow.cpp) | Converging/diverging-flow diagnostic fixture. |
-| [src/main.cpp](../../../src/main.cpp#L168) | `-p` companion checkpoint, shared/per-rank naming and reader plumbing (363–393). |
-| [src/mesh/mesh.hpp](../../../src/mesh/mesh.hpp#L142) | Particle counts, checkpoint phase, timestep and refinement-age state. |
-| [src/mesh/mesh.cpp](../../../src/mesh/mesh.cpp#L727) | `FinalizeParticleDataStructures()` counts/tags; cleanup; `NewTimeStep()` particle constraint (658). |
-| [src/mesh/mesh_refinement.cpp](../../../src/mesh/mesh_refinement.cpp#L431) | `RedistAndRefineMeshBlocks()` prepare/finish hooks (516/674); restored refinement ages (87). |
-| [src/mesh/build_tree.cpp](../../../src/mesh/build_tree.cpp#L432) | Reads lifecycle metadata and validates restart timestep/refinement state. |
-| [src/driver/driver.cpp](../../../src/driver/driver.cpp#L43) | `ReserveOutputCounters()`; initialization (476), execution (558), finalization (695) align paired checkpoints with AMR and next-step state. |
-| [src/outputs/outputs.hpp](../../../src/outputs/outputs.hpp#L439) | Particle restart and binary-output classes. |
-| [src/outputs/outputs.cpp](../../../src/outputs/outputs.cpp#L164) | Registers/validates `prst`/`pbin`, diagnostic defaults and writer construction (322/327). |
-| [src/outputs/basetype_output.cpp](../../../src/outputs/basetype_output.cpp#L167) | Checks particle-variable availability. |
-| [src/outputs/bin_prtcl.cpp](../../../src/outputs/bin_prtcl.cpp#L37) | Constructor, variable parsing (51), EOS-safe containing-cell sampling (152), serialization (373). |
-| [src/outputs/res_prtcl.cpp](../../../src/outputs/res_prtcl.cpp#L43) | Constructor, data preparation (61), paired shared/per-rank checkpoint writing (99). |
-| [src/outputs/checkpoint_metadata.hpp](../../../src/outputs/checkpoint_metadata.hpp#L24) | Version constants and `TopologyHash()` for checkpoint pairing. |
-| [src/outputs/restart.cpp](../../../src/outputs/restart.cpp#L162) | Completed-phase guard and lifecycle timestep/refinement-age payload (270). |
+| [src/CMakeLists.txt](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/CMakeLists.txt#L118) | Registers particle restart/binary output and AMR transfer translation units. |
+| [src/athena.hpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/athena.hpp#L72) | `ParticlesIndex`: position/velocity slots and last-move/last-level bookkeeping. |
+| [src/particles/particles.hpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/particles/particles.hpp#L28) | Type/pusher enums, storage/task APIs; `MeshRedistribution` (100) preserves records across topology changes. |
+| [src/particles/particles.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/particles/particles.cpp#L27) | Constructor parses aliases, restrictions, seeds and options; `ReallocateParticles()` (198), `CreateParticleTags()` (209) maintain storage/identity. |
+| [src/particles/particles_tasks.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/particles/particles_tasks.cpp#L28) | `AssembleTasks()` runs particles after fluid stages. `NewGID`, `SendCnt`, `InitRecv`, `SendP`, `RecvP`, `ClearSend`, `ClearRecv` (101–159) order migration. |
+| [src/particles/particles_pushers.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/particles/particles_pushers.cpp#L25) | Stateless RNG/displacement helpers; `Push()` (62), drift compatibility (91), `PushLagrangianTracer()` (133), `PushLagrangianMC()` (251), `PushIto2()` (415), `AdjustMeshRefinement()` (649), `NewTimeStep()` (950). |
+| [src/particles/particles_amr.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/particles/particles_amr.cpp#L30) | `RequireAll()`, `Bounds()` (45), `ChildDraw()` (71), `PrepareMeshRedistribution()` (86), `FinishMeshRedistribution()` (178): complete-record mapping/exchange and mass-weighted MC child selection. |
+| [src/bvals/bvals_part.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/bvals/bvals_part.cpp#L32) | Periodic-coordinate, bounded-neighbor and physical-boundary helpers (32/47/61); `UpdateGID()` (82), dormant deletion helper (105), `SetNewPrtclGID()` (118); count/receive/send/unpack/cleanup methods (441/507/593/683/808/835). |
+| [src/hydro/hydro.hpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/hydro/hydro.hpp#L110) | Saved density-flux/donor arrays, lazy enabling API and stage task. |
+| [src/hydro/hydro.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/hydro/hydro.cpp#L362) | Constructor state and `SetSaveUFlxIdn()` allocate only for MC/Ito consumers. |
+| [src/hydro/hydro_fluxes.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/hydro/hydro_fluxes.cpp#L247) | `Hydro::SaveFlux()` snapshots initial density and integrates fluxes with actual RK weights. |
+| [src/hydro/hydro_tasks.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/hydro/hydro_tasks.cpp#L61) | Registers the saved-flux task. |
+| [src/mhd/mhd.hpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/mhd/mhd.hpp#L157) | Corresponding MHD saved arrays/API. |
+| [src/mhd/mhd.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/mhd/mhd.cpp#L489) | Corresponding MHD lazy allocation. |
+| [src/mhd/mhd_fluxes.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/mhd/mhd_fluxes.cpp#L282) | `MHD::SaveFlux()` quadrature and initial donor-density snapshot. |
+| [src/mhd/mhd_tasks.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/mhd/mhd_tasks.cpp#L54) | Registers saved-flux work for particle consumers. |
+| [src/pgen/pgen.hpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/pgen/pgen.hpp#L41) | Particle restart constructor argument and shared initialization/restoration interfaces. |
+| [src/pgen/pgen.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/pgen/pgen.cpp#L44) | Initialization RNG; paired restart reader (144); `InitializeLagrangianParticles()` (1260), `InitializeParticlesFromRestart()` (1408). |
+| [src/pgen/fluids/turb.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/pgen/fluids/turb.cpp#L234) | Calls shared fresh-run particle initialization. |
+| [src/pgen/tests/advection.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/pgen/tests/advection.cpp#L22) | Opt-in alternating AMR callback; restart-safe enrollment (51), transverse flow and shared initialization (280). |
+| [src/pgen/tests/converging_flow.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/pgen/tests/converging_flow.cpp) | Converging/diverging-flow diagnostic fixture. |
+| [src/main.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/main.cpp#L168) | `-p` companion checkpoint, shared/per-rank naming and reader plumbing (363–393). |
+| [src/mesh/mesh.hpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/mesh/mesh.hpp#L142) | Particle counts, checkpoint phase, timestep and refinement-age state. |
+| [src/mesh/mesh.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/mesh/mesh.cpp#L727) | `FinalizeParticleDataStructures()` counts/tags; cleanup; `NewTimeStep()` particle constraint (658). |
+| [src/mesh/mesh_refinement.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/mesh/mesh_refinement.cpp#L431) | `RedistAndRefineMeshBlocks()` prepare/finish hooks (516/674); restored refinement ages (87). |
+| [src/mesh/build_tree.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/mesh/build_tree.cpp#L432) | Reads lifecycle metadata and validates restart timestep/refinement state. |
+| [src/driver/driver.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/driver/driver.cpp#L43) | `ReserveOutputCounters()`; initialization (476), execution (558), finalization (695) align paired checkpoints with AMR and next-step state. |
+| [src/outputs/outputs.hpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/outputs/outputs.hpp#L439) | Particle restart and binary-output classes. |
+| [src/outputs/outputs.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/outputs/outputs.cpp#L164) | Registers/validates `prst`/`pbin`, diagnostic defaults and writer construction (322/327). |
+| [src/outputs/basetype_output.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/outputs/basetype_output.cpp#L167) | Checks particle-variable availability. |
+| [src/outputs/bin_prtcl.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/outputs/bin_prtcl.cpp#L37) | Constructor, variable parsing (51), EOS-safe containing-cell sampling (152), serialization (373). |
+| [src/outputs/res_prtcl.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/outputs/res_prtcl.cpp#L43) | Constructor, data preparation (61), paired shared/per-rank checkpoint writing (99). |
+| [src/outputs/checkpoint_metadata.hpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/outputs/checkpoint_metadata.hpp#L24) | Version constants and `TopologyHash()` for checkpoint pairing. |
+| [src/outputs/restart.cpp](https://github.com/rajsekhar33/athenak-RM/blob/886ab25ae0a58e4cbb12e44158987872eafcdf07/src/outputs/restart.cpp#L162) | Completed-phase guard and lifecycle timestep/refinement-age payload (270). |
 
 </details>
 

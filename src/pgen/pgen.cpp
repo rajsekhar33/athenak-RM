@@ -36,10 +36,10 @@
 #include "pgen.hpp"
 
 namespace {
-// Deterministic hashed draw (splitmix64-derived) used by InitializeLagrangianParticles()
-// for fresh-run particle placement, so the initial particle count/positions per zone are
-// reproducible given the same pos_init_seed -- not used for exact-restart continuity,
-// which comes from the particle restart file instead (see InitializeParticlesFromRestart).
+// InitializeLagrangianParticles uses a deterministic key for fresh placement.
+// Restarts load positions from the particle checkpoint.
+// David Stafford's Mix13 finalizer, as used in Sebastiano Vigna's SplitMix64.
+// For the SplitMix family see Steele, Lea & Flood (2014).
 KOKKOS_INLINE_FUNCTION
 Real PGenUniform01(const int64_t base_seed, const int gid, const int zone_index,
                    const int particle_index, const int stream) {
