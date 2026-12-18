@@ -208,8 +208,10 @@ void SphericalSurface::SetInterpolationIndices() {
       Real &dx2 = size.view_host()(m).dx2;
       Real &dx3 = size.view_host()(m).dx3;
 
-      // save MeshBlock and zone indicies for nearest position to spherical
-      // patch center if this angle position resides in this MeshBlock
+      // Save MeshBlock and zone indicies for nearest position to spherical patch center
+      // if this angle position resides in this MeshBlock. NOTE: the upper bounds are
+      // exclusive so that a point landing exactly on a MeshBlock face is owned by
+      // exactly one block, and the search stops at the first match.
       if ((rcoord.view_host()(n, 0) >= x1min && rcoord.view_host()(n, 0) < x1max) &&
           (rcoord.view_host()(n, 1) >= x2min && rcoord.view_host()(n, 1) < x2max) &&
           (rcoord.view_host()(n, 2) >= x3min && rcoord.view_host()(n, 2) < x3max)) {

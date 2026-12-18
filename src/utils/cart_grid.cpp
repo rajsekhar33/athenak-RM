@@ -66,6 +66,9 @@ CartesianGrid::CartesianGrid(MeshBlockPack *pmy_pack, Real center[3],
   Kokkos::realloc(interp_indcs,nx1,nx2,nx3,4);
   Kokkos::realloc(interp_wghts,nx1,nx2,nx3,2*ng,3);
 
+  // stamp of the mesh the indices below are computed against
+  StampMesh();
+
   // Call functions to prepare CartesianGrid object for interpolation
   // SetInterpolationCoordinates();
   SetInterpolationIndices();
@@ -92,6 +95,7 @@ void CartesianGrid::ResetCenter(Real center[3]) {
 
   SetInterpolationIndices();
   SetInterpolationWeights();
+  StampMesh();
 }
 
 void CartesianGrid::ResetCenterAndExtent(Real center[3], Real extent[3]) {
@@ -117,11 +121,53 @@ void CartesianGrid::ResetCenterAndExtent(Real center[3], Real extent[3]) {
 
   SetInterpolationIndices();
   SetInterpolationWeights();
+  StampMesh();
+}
+
+//----------------------------------------------------------------------------------------
+//! \fn void CartesianGrid::StampMesh
+//! \brief record the mesh generation the current interpolation indices were built against
+
+void CartesianGrid::StampMesh() {
+  MeshRefinement *pmr = pmy_pack->pmesh->pmr;
+  amr_nmb_created = (pmr == nullptr) ? 0 : pmr->nmb_created;
+  amr_nmb_deleted = (pmr == nullptr) ? 0 : pmr->nmb_deleted;
+  return;
+}
+
+//----------------------------------------------------------------------------------------
+//! \fn void CartesianGrid::UpdateInterpolationOnMeshChange
+//! \brief recompute interpolation indices and weights after the mesh has changed
+//
+// interp_indcs stores the *local* MeshBlock index of the owner of each angle, so any
+// refinement, derefinement or load balance invalidates it: an index can point at a
+// MeshBlock that now covers a different region, or past the end of a shrunken pack.
+// Only fires, when the mesh has changed.
+
+void CartesianGrid::UpdateInterpolationOnMeshChange() {
+  if (!pmy_pack->pmesh->adaptive) return;
+
+  MeshRefinement *pmr = pmy_pack->pmesh->pmr;
+  if (pmr == nullptr) return;
+  if (pmr->nmb_created == amr_nmb_created && pmr->nmb_deleted == amr_nmb_deleted) return;
+
+  SetInterpolationIndices();
+  SetInterpolationWeights();
+  StampMesh();
+
+  return;
 }
 
 void CartesianGrid::SetInterpolationIndices() {
   auto &size = pmy_pack->pmb->mb_size;
+  const auto &domain = pmy_pack->pmesh->mesh_size;
   int nmb1 = pmy_pack->nmb_thispack - 1;
+
+  // The block on the right owns an internal face. The last block also owns
+  // the global upper endpoint so a grid spanning the domain samples both ends.
+  auto owns = [](Real x, Real lo, Real hi, Real domain_hi) {
+    return x >= lo && (x < hi || (x == hi && hi == domain_hi));
+  };
 
   auto &iindcs = interp_indcs;
   for (int nx=0; nx<nx1; ++nx) {
@@ -155,12 +201,9 @@ void CartesianGrid::SetInterpolationIndices() {
           Real &dx2 = size.view_host()(m).dx2;
           Real &dx3 = size.view_host()(m).dx3;
 
-          // save MeshBlock and zone indicies for nearest
-          // position to spherical patch center
-          // if this angle position resides in this MeshBlock
-          if ((x1 >= x1min && x1 <= x1max) &&
-              (x2 >= x2min && x2 <= x2max) &&
-              (x3 >= x3min && x3 <= x3max)) {
+          if (owns(x1, x1min, x1max, domain.x1max) &&
+              owns(x2, x2min, x2max, domain.x2max) &&
+              owns(x3, x3min, x3max, domain.x3max)) {
               iindcs.view_host()(nx,ny,nz,0) = m;
               iindcs.view_host()(nx,ny,nz,1) =
                   static_cast<int>(std::floor((x1-(x1min+dx1/2.0))/dx1));
@@ -168,6 +211,7 @@ void CartesianGrid::SetInterpolationIndices() {
                   static_cast<int>(std::floor((x2-(x2min+dx2/2.0))/dx2));
               iindcs.view_host()(nx,ny,nz,3) =
                   static_cast<int>(std::floor((x3-(x3min+dx3/2.0))/dx3));
+              break;
           }
         }
       }
@@ -257,11 +301,8 @@ void CartesianGrid::SetInterpolationWeights() {
 //! \brief interpolate Cartesian data to cart_grid for output
 
 void CartesianGrid::InterpolateToGrid(int ind, DvceArray5D<Real> &val) {
-  // reinitialize interpolation indices and weights if AMR
-  //if (pmy_pack->pmesh->adaptive) {
-  //  SetInterpolationIndices();
-  //  SetInterpolationWeights();
-  //}
+  // reinitialize interpolation indices and weights if the mesh has changed
+  UpdateInterpolationOnMeshChange();
 
   // capturing variables for kernel
   auto &indcs = pmy_pack->pmesh->mb_indcs;
