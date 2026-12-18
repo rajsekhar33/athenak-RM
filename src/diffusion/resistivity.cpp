@@ -31,9 +31,8 @@
 
 namespace {
 
-// Athena++ FieldDiffusion::OhmicEMF places eta at an edge by arithmetic
-// averaging of the adjacent cell coefficients. Use the same eta for induction
-// and the conservative Poynting flux. Collapsed dimensions have no neighbors.
+// Spitzer & Härm (1953): at fixed ionization and Coulomb logarithm,
+// magnetic diffusivity scales as T^(-3/2). eta0 is in code units.
 KOKKOS_INLINE_FUNCTION
 Real SpitzerCellEta(const DvceArray5D<Real> &w, const int m, const int k,
                     const int j, const int i, const Real gm1, const Real eta0) {
@@ -45,6 +44,9 @@ Real SpitzerCellEta(const DvceArray5D<Real> &w, const int m, const int k,
   return eta;
 }
 
+// Follow Athena++ FieldDiffusion::OhmicEMF in averaging cell diffusivities
+// arithmetically at an edge. Induction and the conservative Poynting flux
+// share that value.
 KOKKOS_INLINE_FUNCTION
 Real SpitzerEdgeEta(const DvceArray5D<Real> &w, const int m, const int k,
                     const int j, const int i, const int axis, const bool multi_d,

@@ -281,7 +281,8 @@ SpectrumOutput::SpectrumOutput(ParameterInput *pin, Mesh *pm, OutputParameters o
     Kokkos::deep_copy(d_kedges_, h);
   }
 
-  // ---- z window (scipy hamming, scaled to unit mean square), on q only ----
+  // Use SciPy's symmetric signal.windows.hamming formula (Virtanen et al. 2020).
+  // Scale to unit mean square and apply along z to q only.
   window_ = DvceArray1D<double>("spec_window", n_[2]);
   {
     auto h = Kokkos::create_mirror_view(window_);

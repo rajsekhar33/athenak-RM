@@ -57,6 +57,8 @@ bool HydroProlongSiblingsAdmissible(const Real parent[5], const Real child[8][5]
   return true;
 }
 
+// Adapt the convex scaling of Zhang & Shu (2010, JCP 229, 8918) to AMR:
+// contract the children toward their parent until all pass the EOS checks.
 // One common contraction preserves every sibling conserved mean. The exact
 // production EOS is evaluated on copies: it must not invoke any of its floors.
 // Admissible children take the theta=1 fast path without being rewritten.

@@ -53,7 +53,8 @@ constexpr uint64_t kStreamE2Anchor = 4;
 constexpr uint64_t kStreamE2Sample = 5;
 constexpr uint64_t kStreamE1Mix    = 6;
 
-//! splitmix64 finaliser (same constants as the Python/CUDA kernels)
+//! The increment and Mix13 finalizer follow Sebastiano Vigna's SplitMix64.
+//! David Stafford designed Mix13. See Steele, Lea & Flood (2014) for SplitMix.
 KOKKOS_INLINE_FUNCTION
 uint64_t SFMix(uint64_t x) {
   x += 0x9E3779B97F4A7C15ULL;

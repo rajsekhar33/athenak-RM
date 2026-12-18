@@ -71,7 +71,8 @@ namespace detail {
 
 //----------------------------------------------------------------------------------------
 //! \fn void StockhamPass()
-//! \brief One radix-R Stockham pass over all lines.  src and dst hold nline*n elements.
+//! \brief Radix-R autosort pass over all lines (Stockham 1966, AFIPS 28, 229).
+//! Both src and dst hold nline*n elements.
 //! tw is the length-n table exp(-2 pi i k/n).  ns is the product of earlier radices.
 
 template <int R>
@@ -371,6 +372,8 @@ class LocalFFT {
     if (a.data() != data.data()) Kokkos::deep_copy(DevExeSpace(), data, a);
   }
 
+  // Bluestein (1970, IEEE Trans. Audio Electroacoust. 18, 451): factor the
+  // DFT into chirp products and a convolution. Cache the transformed kernel.
   void BuildBluestein() {
     // chirp w_k = exp(-i pi k^2 / N); reduce k^2 mod 2N exactly in integers
     std::vector<Complex> w(n_);
@@ -391,6 +394,7 @@ class LocalFFT {
     sub_->Forward(bhat_.data(), 1);
   }
 
+  // Apply the chirp convolution prepared by BuildBluestein (Bluestein 1970).
   void BluesteinForward(CplxUView1D data, std::int64_t nline) {
     const int n = n_, m = nconv_;
     const std::int64_t ntot = nline*m;
