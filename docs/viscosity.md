@@ -1,5 +1,7 @@
 # Viscosity
 
+[Method and software references](references.md#viscosity)
+
 Newtonian Hydro/MHD support constant isotropic kinematic shear viscosity, `nu_iso`.
 Uniform-grid MHD also supports parallel Braginskii viscosity, `nu_aniso`, with
 ideal or isothermal equations of state. Both have code units `length^2/time`
@@ -96,7 +98,12 @@ tau_ij = Delta_p*(b_i b_j - delta_ij/3)
 
 Here `Delta_p = p_perpendicular - p_parallel`; papers writing `Pi` in the
 momentum flux have `Pi = -tau`. Gradients are centered without slope limiting, following
-[Kempf, Rincon & Clerc, Appendix B](https://arxiv.org/html/2306.12460v2#A2).
+[Kempf, Rincon & Clerc (2023), Appendix B, for IDEFIX](https://arxiv.org/html/2306.12460v2#A2).
+The face stress and work fluxes follow the C version of Athena
+([Parrish et al. 2012, Appendix A](https://arxiv.org/abs/1201.0754)).
+[GIZMO](https://arxiv.org/abs/1602.07703) provides a mesh-free formulation
+of viscous momentum and energy exchange.
+
 Density and velocity are arithmetic face averages. Normal B is the current CT
 face field; transverse B is averaged from neighboring cell-centered fields.
 Fluxes have the same forms as above, using current-stage fields. At zero face B,
@@ -104,10 +111,10 @@ the anisotropic stress is zero; unmagnetized viscosity requires an isotropic
 coefficient. The continuum heating rate is `3*rho*nu_aniso*S^2`; discrete local
 thermal positivity remains dependent on the state and discretization. See
 [Berlok, Pakmor & Pfrommer (2020)](https://arxiv.org/abs/1911.05694) for Braginskii
-damping, heating and RKL2 benchmarks on a moving mesh.
+damping, heating and RKL2 benchmarks with the moving-mesh code AREPO.
 The parallel Spitzer option replaces `rho_face*nu_aniso` by the arithmetic mean
 of cell dynamic coefficients, following the centered branch of
-[IDEFIX](https://github.com/idefix-code/idefix/blob/aee4e07775be9061ce6d48f169e9a1b248e9a949/src/fluid/braginskii/bragViscosity.hpp).
+IDEFIX’s Braginskii viscosity operator.
 
 `AddViscousFluxHyper4` uses centered face strains and their discrete Laplacian.
 In continuum notation, summing repeated indices:
@@ -125,9 +132,13 @@ For constant `mu4`, `J = mu4 grad(S:S)` yields continuum heat production
 The stencil uses two primitive ghost cells per active direction and the existing
 fluid variables. The continuum formulation follows
 [Haugen & Brandenburg (2004), equations 2–5](https://arxiv.org/html/astro-ph/0402301v2#S2)
-and [Necas, Novotny & Silhavy (1989), equation 2.12 and Example 2.21](https://dml.cz/bitstream/handle/10338.dmlcz/106776/CommentatMathUnivCarol_030-1989-3_14.pdf).
+and [Nečas, Novotný & Šilhavý (1989), equation 2.12 and Example 2.21](https://dml.cz/bitstream/handle/10338.dmlcz/106776/CommentatMathUnivCarol_030-1989-3_14.pdf).
 Haugen & Brandenburg use sixth-order isothermal hyperviscosity; AthenaK uses
 the fourth-order specialization with ideal-gas energy evolution.
+
+Related approaches include the Pencil Code’s finite-difference hyperviscosity
+and [MURaM’s slope-limited diffusion](https://arxiv.org/abs/1609.09818).
+AthenaK applies the fourth-order stress through finite-volume fluxes.
 
 Uniform-density transverse velocity modes decay at `(mu4/rho)*|k|^4` in the
 continuum; longitudinal rates are `4/3` times transverse rates. Coupled waves
