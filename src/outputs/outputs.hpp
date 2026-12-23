@@ -117,10 +117,21 @@ class ParameterInput;
 //  Outputs constructor.
 
 struct OutputParameters {
+  bool TimeDue(Real time) const {
+    // Keep the driver's single-precision comparison at slot boundaries.
+    return dt > 0.0 && static_cast<float>(time) >= static_cast<float>(last_time + dt);
+  }
+  bool IsCheckpoint() const { return file_type == "rst" || file_type == "prst"; }
+  bool IsNumbered() const {
+    return file_type != "hst" && file_type != "log" && file_type != "trk";
+  }
+  void ReserveOutput(Mesh *pm, ParameterInput *pin);
+
   int block_number;
   std::string block_name;
-  Real last_time, dt;
-  Real last_wall_time, dt_wall; // wall-clock output trigger, seconds
+  Real last_time, dt;         // last consumed simulation-time slot and its interval
+  int last_output_cycle = -1; // runtime only, includes unscheduled writes
+  Real last_wall_time = 0.0, dt_wall; // wall-clock output trigger, seconds
   int dcycle;                 // enables outputs every 'dcycle'
   int file_number;
   std::string file_basename;

@@ -47,6 +47,7 @@
 #include <cstring>    // strcmp
 #include <iomanip>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>   // std::string, to_string()
 #include <vector>
@@ -194,7 +195,6 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
 
       if (pin->DoesParameterExist(opar.block_name,"dt_wall")) {
         opar.dt_wall = pin->GetReal(opar.block_name,"dt_wall");
-        opar.last_wall_time = 0.0;
       } else {
         opar.dt_wall=0.0;
       }
@@ -657,6 +657,32 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
               << "More than one history, event log, or restart output block found in "
               << "input file" << std::endl;
     exit(EXIT_FAILURE);
+  }
+}
+
+//----------------------------------------------------------------------------------------
+// Reserve metadata for the entire batch before any writer snapshots ParameterInput.
+// An off-grid final or wall-triggered file uses a filename but leaves the pending
+// simulation-time deadline intact. A step crossing several slots consumes just one.
+
+void OutputParameters::ReserveOutput(Mesh *pm, ParameterInput *pin) {
+  if (last_time < 0.0) {
+    last_time = pm->time;
+  } else if (last_output_cycle != pm->ncycle && TimeDue(pm->time)) {
+    last_time += dt;
+  }
+  last_output_cycle = pm->ncycle;
+
+  // A restart must reproduce the same next deadline even at large simulation times.
+  std::ostringstream clock;
+  clock << std::setprecision(std::numeric_limits<Real>::max_digits10) << last_time;
+  pin->SetString(block_name, "last_time", clock.str());
+  if (IsNumbered()) {
+    if (file_number == std::numeric_limits<int>::max()) {
+      std::cout << "### FATAL ERROR: file number exhausted in " << block_name << std::endl;
+      std::exit(EXIT_FAILURE);
+    }
+    pin->SetInteger(block_name, "file_number", file_number + 1);
   }
 }
 

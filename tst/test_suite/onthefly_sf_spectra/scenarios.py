@@ -129,10 +129,11 @@ def restart(root: Path, backend: str) -> None:
     _run(split, backend, restart=checkpoint)
     for suffix in ("sf", "spec"):
         files = sorted(continuous.glob(f"**/*.{suffix}"))
-        assert len(files) == 6  # cycles 0..4 and the final duplicate
-        assert len(list(split.glob(f"**/*.{suffix}"))) == 6
-        for path in files:
+        assert len(files) == 5
+        assert len(list(split.glob(f"**/*.{suffix}"))) == 5
+        for cycle, path in enumerate(files):
             original_meta, original = _read(path)
+            assert int(original_meta["cycle"]) == cycle
             resumed_meta, resumed = _read(split / path.relative_to(continuous))
             for key in ("cycle", "file_number", "time", "nranks"):
                 assert original_meta[key] == resumed_meta[key]
