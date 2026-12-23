@@ -44,16 +44,12 @@ def verify_hooks_and_geometry(run_dir: Path, backend: str) -> None:
     assert backend in HOOK_RANKS
     # UserTimeStep provides the raw cap (0.01); Mesh::NewTimeStep applies the
     # configured CFL number (0.4), so the observable integration step is 0.004.
-    # The final history row is the driver's terminal duplicate at nlim = 4.
+    # With dcycle=1 each completed state, including cycle four, appears once.
     expected_dt = 0.4 * 0.01
-    np.testing.assert_allclose(
-        history[:, 0], [0.0, expected_dt, 2.0 * expected_dt,
-                        3.0 * expected_dt, 4.0 * expected_dt, 4.0 * expected_dt],
-    )
+    cycles = np.arange(5)
+    np.testing.assert_allclose(history[:, 0], cycles * expected_dt)
     np.testing.assert_allclose(history[:, 1], expected_dt)
-    np.testing.assert_allclose(
-        history[:, 2], np.array([0.0, 1.0, 2.0, 3.0, 4.0, 4.0]) * HOOK_RANKS[backend],
-    )
+    np.testing.assert_allclose(history[:, 2], cycles * HOOK_RANKS[backend])
 
     _, x1_profile = _profile(initial(run_dir, "prof_dens_x1/*.prof"))
     np.testing.assert_allclose(x1_profile[0], [0.0, 1.0, 1.0, 1.0, 1.0, 0.0])
@@ -118,9 +114,8 @@ def check_profile_and_pdf_exactness(root: Path, backend: str) -> None:
 
 def verify_dt_wall(run_dir: Path) -> None:
     """Check that a wall-clock-only output emitted during evolution."""
-    # One file comes from Driver::Initialize(). A second proves the wall-clock-only
-    # trigger was retained in the output list and fired during time evolution.
-    assert len(list((run_dir / "tab").glob("*.tab"))) >= 2
+    # At least one output must lie strictly between the initial and final states.
+    assert len(list((run_dir / "tab").glob("*.tab"))) >= 3
 
 
 def check_dt_wall(root: Path, backend: str) -> None:

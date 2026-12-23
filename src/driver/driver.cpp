@@ -44,16 +44,17 @@
 
 namespace {
 
-// A fluid checkpoint must contain the NEXT counters for all outputs in the
-// batch, including particle checkpoints written later in that batch. Reserve
-// only ParameterInput values; writers still advance their own counters once.
-void ReserveOutputCounters(const std::vector<BaseTypeOutput*> &outputs,
-                           ParameterInput *pin, Real time) {
+// Writers use the current filename. Embedded parameters, including the fluid
+// restart header, must already describe the next unused filename for every stream.
+void WriteOutputBatch(const std::vector<BaseTypeOutput*> &outputs,
+                      Mesh *pm, ParameterInput *pin) {
   for (auto *out : outputs) {
-    const auto &op = out->out_params;
-    pin->SetInteger(op.block_name, "file_number", op.file_number+1);
-    pin->SetReal(op.block_name, "last_time",
-                 op.last_time < 0 ? time : op.last_time+op.dt);
+    out->out_params.ReserveOutput(pm, pin);
+  }
+  for (auto *out : outputs) {
+    out->LoadOutputData(pm);
+    out->WriteOutputFile(pm, pin);
+    if (out->out_params.IsNumbered()) ++out->out_params.file_number;
   }
 }
 
@@ -1068,11 +1069,7 @@ void Driver::Initialize(Mesh *pmesh, ParameterInput *pin, Outputs *pout, bool re
 
   //---- Step 3.  Cycle through output Types and load data / write files.
   if (!res_flag) { // only write outputs at the beginning of the run
-    ReserveOutputCounters(pout->pout_list, pin, pmesh->time);
-    for (auto &out : pout->pout_list) {
-      out->LoadOutputData(pmesh);
-      out->WriteOutputFile(pmesh, pin);
-    }
+    WriteOutputBatch(pout->pout_list, pmesh, pin);
   }
 
   //---- Step 4.  Initialize various counters, timers, etc.
@@ -1170,32 +1167,25 @@ void Driver::Execute(Mesh *pmesh, ParameterInput *pin, Outputs *pout, bool wdfla
       // Keep analysis outputs here (some consume completed-step fluxes). Stage
       // only the list of due checkpoints, not their old-topology data.
       pmesh->checkpoint_ready = false;
-      std::vector<BaseTypeOutput*> due_checkpoints;
-      // Test for/make outputs
-      for (auto &out : pout->pout_list) {
-        // compare at floating point (32-bit) precision to reduce effect of round off
-        float time_32 = static_cast<float>(pmesh->time);
-        float next_32 = static_cast<float>(out->out_params.last_time+out->out_params.dt);
-        float tlim_32 = static_cast<float>(tlim);
-        float elapsed_time_32 = static_cast<float>(UpdateWallClock());
-        float next_wall_32 = static_cast<float>(out->out_params.last_wall_time+
-                                                 out->out_params.dt_wall);
-        int &dcycle_ = out->out_params.dcycle;
-
-        if (((out->out_params.dt > 0.0) && ((time_32 >= next_32) && (time_32<tlim_32))) ||
-            ((out->out_params.dt_wall > 0.0) && ((elapsed_time_32 >= next_wall_32))) ||
-            ((dcycle_ > 0) && ((pmesh->ncycle)%(dcycle_) == 0)) ) {
-          // update the elapsed time
-          out->out_params.last_wall_time = (Real) elapsed_time_32;
-
-          if (out->out_params.file_type == "rst" || out->out_params.file_type == "prst") {
+      std::vector<BaseTypeOutput*> diagnostics, due_checkpoints;
+      // Sample wall time once so paired checkpoints see the same trigger.
+      const float wall = static_cast<float>(UpdateWallClock());
+      const bool before_limit = static_cast<float>(pmesh->time) < static_cast<float>(tlim);
+      for (auto *out : pout->pout_list) {
+        auto &op = out->out_params;
+        const bool by_wall = op.dt_wall > 0.0 &&
+                             wall >= static_cast<float>(op.last_wall_time + op.dt_wall);
+        const bool by_cycle = op.dcycle > 0 && pmesh->ncycle % op.dcycle == 0;
+        if ((before_limit && op.TimeDue(pmesh->time)) || by_wall || by_cycle) {
+          if (op.dt_wall > 0.0) op.last_wall_time = wall;
+          if (op.IsCheckpoint()) {
             due_checkpoints.push_back(out);
           } else {
-            out->LoadOutputData(pmesh);
-            out->WriteOutputFile(pmesh, pin);
+            diagnostics.push_back(out);
           }
         }
       }
+      WriteOutputBatch(diagnostics, pmesh, pin);
 
       // AMR
       if (pmesh->adaptive) {pmesh->pmr->AdaptiveMeshRefinement(this, pin);}
@@ -1203,15 +1193,12 @@ void Driver::Execute(Mesh *pmesh, ParameterInput *pin, Outputs *pout, bool wdfla
       pmesh->NewTimeStep(tlim);
       RefreshSTSCycleState(pmesh);
       pmesh->checkpoint_ready = true;
-      ReserveOutputCounters(due_checkpoints, pin, pmesh->time);
-      for (auto *out : due_checkpoints) {
-        out->LoadOutputData(pmesh);
-        out->WriteOutputFile(pmesh, pin);
-      }
-
-      // Update wall clock time if needed.
-      if (wall_time > 0.) {
-        elapsed_time = UpdateWallClock();
+      // At a known stop, Finalize takes the checkpoint after the final diagnostics.
+      if (wall_time > 0.0) elapsed_time = UpdateWallClock();
+      if (!due_checkpoints.empty() && pmesh->time < tlim &&
+          (nlim < 0 || pmesh->ncycle < nlim) && elapsed_time < wall_time) {
+        WriteOutputBatch(due_checkpoints, pmesh, pin);
+        if (wall_time > 0.0) elapsed_time = UpdateWallClock();
       }
     }  // end while
   }    // end of (time_evolution != tstatic) clause
@@ -1224,12 +1211,22 @@ void Driver::Execute(Mesh *pmesh, ParameterInput *pin, Outputs *pout, bool wdfla
 //!  and printing diagnostic messages
 
 void Driver::Finalize(Mesh *pmesh, ParameterInput *pin, Outputs *pout) {
-  ReserveOutputCounters(pout->pout_list, pin, pmesh->time);
-  // cycle through output Types and load data / write files
-  //  This design allows for asynchronous outputs to implemented in the future.
-  for (auto &out : pout->pout_list) {
-    out->LoadOutputData(pmesh);
-    out->WriteOutputFile(pmesh, pin);
+  std::vector<BaseTypeOutput*> diagnostics, checkpoints;
+  bool need_checkpoint = false;
+  for (auto *out : pout->pout_list) {
+    const auto &op = out->out_params;
+    if (op.IsCheckpoint()) {
+      checkpoints.push_back(out);
+      if (op.last_output_cycle != pmesh->ncycle) need_checkpoint = true;
+    } else if (op.last_output_cycle != pmesh->ncycle) {
+      diagnostics.push_back(out);
+    }
+  }
+  WriteOutputBatch(diagnostics, pmesh, pin);
+  // A wall limit can expire during a periodic checkpoint. If new diagnostics
+  // were just written, save the updated counters in a fresh checkpoint pair.
+  if (need_checkpoint || !diagnostics.empty()) {
+    WriteOutputBatch(checkpoints, pmesh, pin);
   }
 
   // call any problem specific functions to do work after main loop
@@ -1317,7 +1314,7 @@ Real Driver::UpdateWallClock() {
     tnow = pwall_clock_->seconds();
   }
 #if MPI_PARALLEL_ENABLED
-  MPI_Bcast(&tnow, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+  MPI_Bcast(&tnow, 1, MPI_ATHENA_REAL, 0, MPI_COMM_WORLD);
 #endif
   return tnow;
 }
