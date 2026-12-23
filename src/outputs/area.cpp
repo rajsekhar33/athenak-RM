@@ -1193,16 +1193,5 @@ void AreaOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
 #if MPI_PARALLEL_ENABLED
   MPI_Barrier(MPI_COMM_WORLD);
 #endif
-  if (out_params.file_number == std::numeric_limits<int>::max()) {
-    AreaError("area output file counter exhausted");
-  }
-  ++out_params.file_number;
-  if (out_params.last_time < 0.0) {
-    out_params.last_time = pm->time;
-  } else {
-    out_params.last_time += out_params.dt;
-  }
-  pin->SetInteger(out_params.block_name,"file_number",out_params.file_number);
-  pin->SetReal(out_params.block_name,"last_time",out_params.last_time);
   s.ready = false;
 }

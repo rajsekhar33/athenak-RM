@@ -172,8 +172,7 @@ def read_area(path):
 
 def check_plane(directory, p):
     paths = sorted(directory.glob("area_surface/Area.*.area"))
-    assert len(paths) == 2, (directory, paths)
-    assert [path.name for path in paths] == ["Area.00000.area", "Area.00001.area"]
+    assert [path.name for path in paths] == ["Area.00000.area"]
     expected = plane_reference(p)
     configuration = (directory / "area_surface" / "configuration.txt").read_text()
     assert configuration.startswith("# AthenaK area format=1\n")
@@ -360,7 +359,7 @@ def diagonal(runner):
         "total_area": expected, "normal": [1, 1, 1]}, indent=2) + "\n")
     if runner.execute:
         paths = sorted(directory.glob("area_surface/*.area"))
-        assert len(paths) == 2
+        assert len(paths) == 1
         maximum = 0.0
         for path in paths:
             metadata, rows = read_area(path)
@@ -472,7 +471,7 @@ def lifecycle(runner):
         # Read saved counters by restarting without an input file that resets them.
         restart_input = "<time>\nnlim = 4\ntlim = 10\n"
     else:
-        checkpoint = split / "rst" / "Area.00002.rst"
+        checkpoint = split / "rst" / "Area.00001.rst"
         restart_input = "<time>\nnlim = 4\ntlim = 10\n"
     runner.passed()
     runner.run("resume", restart_input, restart=checkpoint, directory=split)
@@ -491,7 +490,8 @@ def lifecycle(runner):
                 np.testing.assert_allclose(rows[key],
                                            reference[int(metadata["cycle"])][key],
                                            rtol=2e-10, atol=2e-10)
-        assert {int(meta["cycle"]) for meta, _ in resumed} == set(range(5))
+        for events in (continuous, resumed):
+            assert [int(meta["cycle"]) for meta, _ in events] == list(range(5))
         runner.passed({"maximum_active_field_difference": error,
                        "preserved_event_files": len(preserved), "cycles": list(range(5))})
     collision = runner.root / "collision"
