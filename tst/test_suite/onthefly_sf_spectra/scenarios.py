@@ -17,6 +17,8 @@ import numpy as np
 import pytest
 
 from test_suite.imported_features.feature_utils import ATHENA, INPUTS, _launcher
+from test_suite.onthefly_sf_spectra.fft_cases import _input, fft_pairs, fft_sparse
+from test_suite.onthefly_sf_spectra.transfer_cases import transfers, triads
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "vis" / "python"))
 from sf_spectra_read import read_sf, read_spec  # noqa: E402
@@ -25,7 +27,8 @@ from sf_spectra_read import read_sf, read_spec  # noqa: E402
 RANKS = {"cpu": 1, "mpicpu": 4, "gpu": 1, "mpigpu": 2}
 
 
-def _run(directory, backend, overrides=(), restart=None):
+def _run(directory, backend, overrides=(), restart=None,
+         input_path=INPUTS / "onthefly_sf_spectra.athinput"):
     directory.mkdir(parents=True, exist_ok=True)
     if "ATHENAK_SF_LAUNCHER" in os.environ:
         launcher = shlex.split(os.environ["ATHENAK_SF_LAUNCHER"])
@@ -35,7 +38,9 @@ def _run(directory, backend, overrides=(), restart=None):
     command = [*launcher, str(ATHENA), *devices]
     if restart is not None:
         command += ["-r", str(restart)]
-    command += ["-i", str(INPUTS / "onthefly_sf_spectra.athinput"), *overrides]
+    if input_path is not None:
+        command += ["-i", str(input_path)]
+    command.extend(overrides)
     result = subprocess.run(
         command, cwd=directory, capture_output=True, text=True, timeout=180,
         check=False,
@@ -172,5 +177,62 @@ def spectral_edges(root: Path, backend: str) -> None:
         np.testing.assert_allclose(spec["E"].sum(), reference, rtol=1.0e-12)
 
 
+def spectral_guards(root, backend):
+    """Guard against ambiguous SF orders and silently measuring the wrong population."""
+    sf = root / "fft.athinput"
+    sf.write_text(_input(False))
+    mhd = root / "mhd.athinput"
+    mhd.write_text((INPUTS / "public_main_mhd_rk4.athinput").read_text() +
+                   "\n<output1>\nfile_type = transfer\ndcycle = 1\n")
+    for i, (config, arg, error) in enumerate([
+            (sf, "output1/orders=3", "requires orders=2"),
+            (sf, "output1/max_order=2", "belongs to method=sample"),
+            (sf, "output1/weight_mode=bogus", "weight_mode must be field or pair"),
+            (mhd, "output1/derivative=bogus", "derivative must be centered2 or fourier"),
+            (mhd, "output1/weight_mode=pair", "does not support weight_mode"),
+            (mhd, "output1/mass_weighted=true", "does not support mass_weighted"),
+            (mhd, "output1/dealias=true", "does not support dealias"),
+            (mhd, "output1/id=matrix/", "nonempty transfer id without"),
+            (mhd, "output1/id=occupied", "cannot use output directory"),
+            (mhd, "output1/select1_variable=mhd_w_d",
+             "does not support select1_variable"),
+            (mhd, "output1/shells_per_octave=2.5", "must be a positive integer"),
+            (mhd, "mesh/ix3_bc=outflow", "periodic boundaries on every axis")]):
+        directory = root / str(i)
+        overrides = ["time/nlim=0"]
+        if arg.startswith("mesh/"):
+            overrides.extend([arg, "mesh/ox3_bc=outflow"])
+        elif arg.startswith("output1/orders="):
+            overrides.append(arg)
+        else:
+            # The command line accepts overrides only for keys present in the input.
+            value = arg.split("/", 1)[1]
+            text = config.read_text().replace("<output1>", "<output1>\n" + value)
+            config = root / f"case{i}.athinput"
+            config.write_text(text)
+        if arg == "output1/id=occupied":
+            directory.mkdir()
+            (directory / "transfer_occupied").write_text("existing file")
+        with pytest.raises(subprocess.CalledProcessError):
+            _run(directory, backend, overrides, input_path=config)
+        if arg == "output1/id=occupied":
+            assert (directory / "transfer_occupied").read_text() == "existing file"
+        assert not list(directory.glob("**/*.transfer"))
+        log = (directory / "athena.stdout.log").read_text()
+        assert error in log, log
+
+
 CASES = [("analytic", analytic), ("restart", restart), ("guards", guards),
-         ("spectral_edges", spectral_edges)]
+         ("spectral_edges", spectral_edges),
+         ("spectral_guards", spectral_guards),
+         ("fft_periodic", lambda root, backend: fft_pairs(root, backend, _run, False)),
+         ("fft_masked", lambda root, backend: fft_pairs(root, backend, _run, True)),
+         ("fft_pairs",
+          lambda root, backend: fft_pairs(root, backend, _run, False, pair=True)),
+         ("fft_pairs_masked",
+          lambda root, backend: fft_pairs(root, backend, _run, True, True)),
+         ("fft_sparse", lambda root, backend: fft_sparse(root, backend, _run)),
+         ("transfers", lambda root, backend: transfers(root, backend, _run)),
+         ("transfers_fourier",
+          lambda root, backend: transfers(root, backend, _run, "fourier")),
+         ("triads", lambda root, backend: triads(root, backend, _run))]

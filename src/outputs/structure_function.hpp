@@ -14,6 +14,7 @@
 //    E1: both cells in the same MeshBlock (sampled locally, lag-first, no communication)
 //    E2: cells in different MeshBlocks (local anchors x an all-gathered global sample)
 //  Each of R replicates is a complete, independent estimator; replicates are averaged.
+//  method=fft instead bins every lattice lag via correlations of the selected fields.
 //  See docs/structure_function_output.md for the estimator contract.
 
 #include <cstdint>
@@ -105,6 +106,7 @@ class SFOutput : public BaseTypeOutput {
   void WriteOutputFile(Mesh *pm, ParameterInput *pin) override;
 
   // estimator kernels; public only because CUDA lambdas cannot live in private methods
+  void MeasureFFT(Mesh *pm);           // all-pairs increments or correlations
   void SampleWithinBlocks(Mesh *pm);   // E1
   void SampleAcrossBlocks(Mesh *pm);   // E2
   void BuildHistEdges(Mesh *pm);       // increment-histogram edges for this output
@@ -122,6 +124,10 @@ class SFOutput : public BaseTypeOutput {
   std::vector<int> weight_field_;     // field index of each weight, -1 for "ones"
   int max_order_, nbin_, nrep_;
   bool logscale_, timing_;
+  bool use_fft_ = false, fft_host_ = false;
+  bool pair_weight_ = false;  // FFT increments weighted by w1*w2
+  int fft_shape_[3] = {};             // padded transform lengths
+  double fft_seconds_ = 0.0;
   Real r_min_, r_max_;
   int64_t ndraw_block_, nsample_global_, nanchor_global_;
   uint64_t seed_;
