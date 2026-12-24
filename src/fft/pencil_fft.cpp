@@ -4,7 +4,7 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file pencil_fft.cpp
-//! \brief distributed forward R2C FFT over pencils; see pencil_fft.hpp
+//! \brief distributed R2C and C2R FFTs over pencils; see pencil_fft.hpp
 
 #include <algorithm>
 #include <cstdint>
@@ -76,7 +76,8 @@ using DUView1D = Kokkos::View<double *, Kokkos::LayoutRight, DevMemSpace,
 //----------------------------------------------------------------------------------------
 // ctor: pencil grid, communicators, exchange plans and buffers
 
-PencilFFT::PencilFFT(Mesh *pm, const int lo[3], const int hi[3], bool host_stage) :
+PencilFFT::PencilFFT(Mesh *pm, const int lo[3], const int hi[3], bool host_stage,
+                     const int *shape) :
     host_stage_(host_stage) {
   if (pm->multilevel) PFFatal("uniform grids only (no SMR/AMR)");
   const int nmesh[3] = {pm->mesh_indcs.nx1, pm->mesh_indcs.nx2, pm->mesh_indcs.nx3};
@@ -86,7 +87,9 @@ PencilFFT::PencilFFT(Mesh *pm, const int lo[3], const int hi[3], bool host_stage
               std::to_string(d + 1));
     }
     lo_[d] = lo[d];
-    n_[d] = hi[d] - lo[d];
+    crop_[d] = hi[d] - lo[d];
+    n_[d] = shape ? shape[d] : crop_[d];
+    if (n_[d] < crop_[d]) PFFatal("FFT length is smaller than the selected region");
   }
   nh_ = n_[0]/2 + 1;
   const int nranks = global_variable::nranks, me = global_variable::my_rank;
@@ -211,7 +214,7 @@ void PencilFFT::BuildR0(Mesh *pm) {
     const int l = (d == 0) ? ll.lx1 : ((d == 1) ? ll.lx2 : ll.lx3);
     const int g0 = l*nb[d] - lo_[d];
     a = std::max(g0, 0);
-    b = std::min(g0 + nb[d], n_[d]);
+    b = std::min(g0 + nb[d], crop_[d]);
   };
 
   // ---- send side ----
@@ -291,8 +294,9 @@ void PencilFFT::BuildR0(Mesh *pm) {
                                        (b[1] - a[1])*(b[2] - a[2]));
     }
     if (cur >= 0) r0_.recv_off.push_back(segoff.back());
-    const std::int64_t want = static_cast<std::int64_t>(n_[0])*
-        (rhi[1] - rlo[1])*(rhi[2] - rlo[2]);
+    const std::int64_t want = static_cast<std::int64_t>(crop_[0])*
+        std::max(0, std::min(crop_[1], rhi[1]) - rlo[1])*
+        std::max(0, std::min(crop_[2], rhi[2]) - rlo[2]);
     if (segoff.back() != want) {
       PFFatal("MeshBlocks do not tile the selected region (" +
               std::to_string(segoff.back()) + " of " + std::to_string(want) + " cells)");
@@ -358,13 +362,17 @@ void PencilFFT::BuildTransposes() {
 //  \brief point-to-point exchange of sbuf_ pieces into rbuf_ pieces (offsets in doubles)
 //  over comm 0 = world, 1 = row, 2 = column; the message to oneself is a local copy.
 
-void PencilFFT::Exchange(const ExchangePlan &p, int which, int tag_base) {
+void PencilFFT::Exchange(const ExchangePlan &p, int which, int tag_base, bool reverse) {
+  const auto &send_peer = reverse ? p.recv_peer : p.send_peer;
+  const auto &recv_peer = reverse ? p.send_peer : p.recv_peer;
+  const auto &send_off = reverse ? p.recv_off : p.send_off;
+  const auto &recv_off = reverse ? p.send_off : p.recv_off;
   int me = 0;
 #if MPI_PARALLEL_ENABLED
   MPI_Comm comm = (which == 0) ? world_ : ((which == 1) ? row_ : col_);
   MPI_Comm_rank(comm, &me);
 #endif
-  const std::int64_t nsend = p.send_off.back(), nrecv = p.recv_off.back();
+  const std::int64_t nsend = send_off.back(), nrecv = recv_off.back();
   double *sp = sbuf_.data(), *rp = rbuf_.data();
   if (host_stage_) {
     if (nsend > 0) {
@@ -375,11 +383,11 @@ void PencilFFT::Exchange(const ExchangePlan &p, int which, int tag_base) {
     rp = hrbuf_.data();
   }
   int self_s = -1, self_r = -1;
-  for (std::size_t i = 0; i < p.send_peer.size(); ++i) {
-    if (p.send_peer[i] == me) self_s = static_cast<int>(i);
+  for (std::size_t i = 0; i < send_peer.size(); ++i) {
+    if (send_peer[i] == me) self_s = static_cast<int>(i);
   }
-  for (std::size_t i = 0; i < p.recv_peer.size(); ++i) {
-    if (p.recv_peer[i] == me) self_r = static_cast<int>(i);
+  for (std::size_t i = 0; i < recv_peer.size(); ++i) {
+    if (recv_peer[i] == me) self_r = static_cast<int>(i);
   }
 #if MPI_PARALLEL_ENABLED
   std::vector<MPI_Request> req;
@@ -400,26 +408,26 @@ void PencilFFT::Exchange(const ExchangePlan &p, int which, int tag_base) {
     }
     max_chunks_ = std::max(max_chunks_, (len + max_msg_ - 1)/max_msg_);
   };
-  for (std::size_t i = 0; i < p.recv_peer.size(); ++i) {
+  for (std::size_t i = 0; i < recv_peer.size(); ++i) {
     if (static_cast<int>(i) == self_r) continue;
-    post(false, p.recv_peer[i], rp + p.recv_off[i], p.recv_off[i+1] - p.recv_off[i]);
+    post(false, recv_peer[i], rp + recv_off[i], recv_off[i+1] - recv_off[i]);
   }
-  for (std::size_t i = 0; i < p.send_peer.size(); ++i) {
+  for (std::size_t i = 0; i < send_peer.size(); ++i) {
     if (static_cast<int>(i) == self_s) continue;
-    post(true, p.send_peer[i], sp + p.send_off[i], p.send_off[i+1] - p.send_off[i]);
+    post(true, send_peer[i], sp + send_off[i], send_off[i+1] - send_off[i]);
   }
 #endif
   if (self_s >= 0 || self_r >= 0) {
-    if (self_s < 0 || self_r < 0 || p.send_off[self_s+1] - p.send_off[self_s] !=
-                                    p.recv_off[self_r+1] - p.recv_off[self_r]) {
+    if (self_s < 0 || self_r < 0 || send_off[self_s+1] - send_off[self_s] !=
+                                    recv_off[self_r+1] - recv_off[self_r]) {
       PFFatal("inconsistent self message in exchange " + std::to_string(tag_base));
     }
-    const std::int64_t len = p.send_off[self_s+1] - p.send_off[self_s];
+    const std::int64_t len = send_off[self_s+1] - send_off[self_s];
     if (host_stage_) {
-      std::memcpy(rp + p.recv_off[self_r], sp + p.send_off[self_s], len*sizeof(double));
+      std::memcpy(rp + recv_off[self_r], sp + send_off[self_s], len*sizeof(double));
     } else {
-      Kokkos::deep_copy(DUView1D(rp + p.recv_off[self_r], len),
-                        DUView1D(sp + p.send_off[self_s], len));
+      Kokkos::deep_copy(DUView1D(rp + recv_off[self_r], len),
+                        DUView1D(sp + send_off[self_s], len));
     }
   }
 #if MPI_PARALLEL_ENABLED
@@ -434,165 +442,198 @@ void PencilFFT::Exchange(const ExchangePlan &p, int which, int tag_base) {
 }
 
 //----------------------------------------------------------------------------------------
-//! \fn CplxArray1D PencilFFT::Forward()
-//  \brief R0, x FFT, R1, y FFT, (R2, z FFT); see pencil_fft.hpp
+//! Exchange the physical part of a field between MeshBlocks and x pencils. Use the
+//  same two lists of intersections in either direction, including inactive ranks.
 
-CplxArray1D PencilFFT::Forward(const DvceArray4D<double> &in) {
-  Kokkos::Timer timer;
-  auto sbuf = sbuf_;
-  auto rbuf = rbuf_;
-  const int nx = n_[0], ny = n_[1], nz = n_[2];
-
-  // ---- R0: blocks -> x-pencils ----
-  {
-    const auto seg = r0_send_seg_;
-    const auto segoff = r0_send_segoff_;
-    const int nseg = r0_nsend_seg_;
-    Kokkos::parallel_for("pfft_r0_pack",
-    Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, r0_.send_off.back()),
-    KOKKOS_LAMBDA(const std::int64_t idx) {
-      const int s = FindPiece(segoff, nseg, idx);
-      const std::int64_t e = idx - segoff(s);
-      const int ni = seg(s, 4), nj = seg(s, 5);
-      const int i = static_cast<int>(e % ni);
-      const int j = static_cast<int>((e/ni) % nj);
-      const int k = static_cast<int>(e/(static_cast<std::int64_t>(ni)*nj));
-      sbuf(idx) = in(seg(s, 0), seg(s, 3) + k, seg(s, 2) + j, seg(s, 1) + i);
-    });
-  }
-  Kokkos::fence();
-  Exchange(r0_, 0, 100);
+RealSlab PencilFFT::RealLayout() const {
+  RealSlab a{n_[0], n_[1], n_[2], 0, 0, 0, 0};
   if (active_) {
-    const auto seg = r0_recv_seg_;
-    const auto segoff = r0_recv_segoff_;
-    const int nseg = r0_nrecv_seg_;
-    const int yc = ych_off_[py_+1] - ych_off_[py_];
-    auto xpen = xpen_;
-    Kokkos::parallel_for("pfft_r0_unpack",
-    Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, r0_.recv_off.back()),
+    a.y0 = ych_off_[py_];
+    a.yl = ych_off_[py_+1] - a.y0;
+    a.z0 = zch_off_[pz_];
+    a.zl = zch_off_[pz_+1] - a.z0;
+  }
+  return a;
+}
+
+void PencilFFT::RemapBlocks(const DvceArray4D<double> &field, bool reverse) {
+  const auto grid = RealLayout();
+  const auto xp = xpen_;
+  // A plan may be reused for another field. Reset even pencils containing no
+  // physical cells, since the previous transform overwrote their padding.
+  if (!reverse && active_ && r0_.recv_off.back() < grid.Size()) {
+    Kokkos::deep_copy(xp, Complex(0.0, 0.0));
+  }
+  for (int pass = 0; pass < 2; ++pass) {
+    const bool pack = pass == 0;
+    const bool blocks = pack != reverse;
+    const auto buf = pack ? sbuf_ : rbuf_;
+    const auto seg = blocks ? r0_send_seg_ : r0_recv_seg_;
+    const auto off = blocks ? r0_send_segoff_ : r0_recv_segoff_;
+    const int nseg = blocks ? r0_nsend_seg_ : r0_nrecv_seg_;
+    const auto count = blocks ? r0_.send_off.back() : r0_.recv_off.back();
+    Kokkos::parallel_for(pack ? "pfft_r0_pack" : "pfft_r0_unpack",
+    Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, count),
     KOKKOS_LAMBDA(const std::int64_t idx) {
-      const int s = FindPiece(segoff, nseg, idx);
-      const std::int64_t e = idx - segoff(s);
+      const int s = FindPiece(off, nseg, idx);
+      const std::int64_t e = idx - off(s);
       const int ni = seg(s, 4), nj = seg(s, 5);
       const int i = seg(s, 1) + static_cast<int>(e % ni);
       const int j = seg(s, 2) + static_cast<int>((e/ni) % nj);
       const int k = seg(s, 3) + static_cast<int>(e/(static_cast<std::int64_t>(ni)*nj));
-      xpen((static_cast<std::int64_t>(k)*yc + j)*nx + i) = Complex(rbuf(idx), 0.0);
+      if (blocks) {
+        if (pack) {
+          buf(idx) = field(seg(s, 0), k, j, i);
+        } else {
+          field(seg(s, 0), k, j, i) = buf(idx);
+        }
+      } else {
+        const auto q = (static_cast<std::int64_t>(k)*grid.yl + j)*grid.nx + i;
+        if (pack) {
+          buf(idx) = xp(q).real();
+        } else {
+          xp(q) = Complex(buf(idx), 0.0);
+        }
+      }
     });
+    Kokkos::fence();
+    if (pack) Exchange(r0_, 0, 100, reverse);
   }
-  Kokkos::fence();
+}
+
+//----------------------------------------------------------------------------------------
+//! Each side of the transpose has one permutation. Inverting swaps the order of
+//  the two permutations and the direction of the messages, even for uneven chunks.
+
+void PencilFFT::Transpose(int which, bool reverse) {
+  const bool xy = which == 1;
+  const auto &plan = xy ? r1_ : r2_;
+  const int npeer = xy ? py_n_ : pz_n_;
+  const int nx = n_[0], ny = n_[1], nz = n_[2];
+  const int xc = xch_off_[py_+1] - xch_off_[py_];
+  const int y2c = y2ch_off_[pz_+1] - y2ch_off_[pz_];
+  for (int pass = 0; pass < 2; ++pass) {
+    const bool pack = pass == 0;
+    const bool source = pack != reverse;  // side of this exchange in forward order
+    const auto buf = pack ? sbuf_ : rbuf_;
+    const auto pen = xy ? (source ? xpen_ : ypen_) : (source ? ypen_ : zpen_);
+    const auto off = xy ? (source ? r1_soff_ : r1_roff_) :
+                          (source ? r2_soff_ : r2_roff_);
+    const auto ch = xy ? (source ? xch_d_ : ych_d_) : (source ? y2ch_d_ : zch_d_);
+    const auto count = (source ? plan.send_off.back() : plan.recv_off.back())/2;
+    Kokkos::parallel_for(xy ? (pack ? "pfft_r1_pack" : "pfft_r1_unpack") :
+                              (pack ? "pfft_r2_pack" : "pfft_r2_unpack"),
+    Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, count),
+    KOKKOS_LAMBDA(const std::int64_t idx) {
+      const int p = FindPiece(off, npeer, idx);
+      const std::int64_t e = idx - off(p);
+      const int width = ch(p+1) - ch(p);
+      std::int64_t q;
+      if (xy && source) {
+        const int x = ch(p) + static_cast<int>(e % width);
+        q = (e/width)*nx + x;                        // (z,y,x)
+      } else if (xy) {
+        const int x = static_cast<int>(e % xc);
+        const int y = ch(p) + static_cast<int>((e/xc) % width);
+        const auto z = e/xc/width;
+        q = (z*xc + x)*ny + y;                        // (z,x,y)
+      } else if (source) {
+        const int y = ch(p) + static_cast<int>(e % width);
+        q = (e/width)*ny + y;                          // (z,x,y)
+      } else {
+        const int y = static_cast<int>(e % y2c);
+        const int x = static_cast<int>((e/y2c) % xc);
+        const auto z = ch(p) + e/y2c/xc;
+        q = (static_cast<std::int64_t>(x)*y2c + y)*nz + z;  // (x,y,z)
+      }
+      if (pack) {
+        buf(2*idx) = pen(q).real();
+        buf(2*idx+1) = pen(q).imag();
+      } else {
+        pen(q) = Complex(buf(2*idx), buf(2*idx+1));
+        // Once y and z are in real space each x line has Hermitian symmetry.
+        // DC and the even-length Nyquist frequency are their own partners.
+        if (xy && reverse) {
+          const int x = static_cast<int>(q % nx);
+          if (x > 0 && x < nx-x) {
+            pen(q + (nx-x) - x) = Complex(buf(2*idx), -buf(2*idx+1));
+          }
+        }
+      }
+    });
+    Kokkos::fence();
+    if (pack) Exchange(plan, which, xy ? 200 : 300, reverse);
+  }
+}
+
+//----------------------------------------------------------------------------------------
+//! R0, x FFT, R1, y FFT, (R2, z FFT). Timings include synchronization.
+
+CplxArray1D PencilFFT::Forward(const DvceArray4D<double> &in) {
+  Kokkos::Timer timer;
+  RemapBlocks(in, false);
   time_[0] = timer.seconds();
   if (!active_) {
     for (int i = 1; i < 6; ++i) time_[i] = 0.0;
     return CplxArray1D();
   }
 
-  const int yc = ych_off_[py_+1] - ych_off_[py_], zc = zch_off_[pz_+1] - zch_off_[pz_];
-  const int xc = xch_off_[py_+1] - xch_off_[py_];
-  // ---- x transform ----
   timer.reset();
-  fx_->Forward(xpen_.data(), static_cast<std::int64_t>(zc)*yc);
+  fx_->Forward(xpen_.data(), xpen_.extent(0)/n_[0]);
   Kokkos::fence();
   time_[1] = timer.seconds();
-
-  // ---- R1: x-pencils -> y-pencils (row comm); keep m = 0..nx/2 ----
   timer.reset();
-  {
-    const auto soff = r1_soff_;
-    const auto xch = xch_d_;
-    const int npeer = py_n_;
-    auto xpen = xpen_;
-    Kokkos::parallel_for("pfft_r1_pack",
-    Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, r1_.send_off.back()/2),
-    KOKKOS_LAMBDA(const std::int64_t idx) {
-      const int p = FindPiece(soff, npeer, idx);
-      const std::int64_t e = idx - soff(p);
-      const int xcp = xch(p+1) - xch(p);
-      const int x = xch(p) + static_cast<int>(e % xcp);
-      const int y = static_cast<int>((e/xcp) % yc);
-      const int z = static_cast<int>(e/(static_cast<std::int64_t>(xcp)*yc));
-      const Complex v = xpen((static_cast<std::int64_t>(z)*yc + y)*nx + x);
-      sbuf(2*idx) = v.real();
-      sbuf(2*idx + 1) = v.imag();
-    });
-    Kokkos::fence();
-    Exchange(r1_, 1, 200);
-    const auto roff = r1_roff_;
-    const auto ych = ych_d_;
-    auto ypen = ypen_;
-    Kokkos::parallel_for("pfft_r1_unpack",
-    Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, r1_.recv_off.back()/2),
-    KOKKOS_LAMBDA(const std::int64_t idx) {
-      const int p = FindPiece(roff, npeer, idx);
-      const std::int64_t e = idx - roff(p);
-      const int ycp = ych(p+1) - ych(p);
-      const int x = static_cast<int>(e % xc);
-      const int y = ych(p) + static_cast<int>((e/xc) % ycp);
-      const int z = static_cast<int>(e/(static_cast<std::int64_t>(xc)*ycp));
-      ypen((static_cast<std::int64_t>(z)*xc + x)*ny + y) =
-          Complex(rbuf(2*idx), rbuf(2*idx + 1));
-    });
-  }
-  Kokkos::fence();
+  Transpose(1, false);
   time_[2] = timer.seconds();
-
-  // ---- y transform ----
   timer.reset();
-  fy_->Forward(ypen_.data(), static_cast<std::int64_t>(zc)*xc);
+  fy_->Forward(ypen_.data(), ypen_.extent(0)/n_[1]);
   Kokkos::fence();
   time_[3] = timer.seconds();
-  if (nz == 1) {
+  if (!slab_.zpencil) {
     time_[4] = time_[5] = 0.0;
     return ypen_;
   }
 
-  // ---- R2: y-pencils -> z-pencils (column comm) ----
   timer.reset();
-  const int y2c = y2ch_off_[pz_+1] - y2ch_off_[pz_];
-  {
-    const auto soff = r2_soff_;
-    const auto y2ch = y2ch_d_;
-    const int npeer = pz_n_;
-    auto ypen = ypen_;
-    Kokkos::parallel_for("pfft_r2_pack",
-    Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, r2_.send_off.back()/2),
-    KOKKOS_LAMBDA(const std::int64_t idx) {
-      const int p = FindPiece(soff, npeer, idx);
-      const std::int64_t e = idx - soff(p);
-      const int y2p = y2ch(p+1) - y2ch(p);
-      const int y = y2ch(p) + static_cast<int>(e % y2p);
-      const int x = static_cast<int>((e/y2p) % xc);
-      const int z = static_cast<int>(e/(static_cast<std::int64_t>(y2p)*xc));
-      const Complex v = ypen((static_cast<std::int64_t>(z)*xc + x)*ny + y);
-      sbuf(2*idx) = v.real();
-      sbuf(2*idx + 1) = v.imag();
-    });
-    Kokkos::fence();
-    Exchange(r2_, 2, 300);
-    const auto roff = r2_roff_;
-    const auto zch = zch_d_;
-    auto zpen = zpen_;
-    Kokkos::parallel_for("pfft_r2_unpack",
-    Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, r2_.recv_off.back()/2),
-    KOKKOS_LAMBDA(const std::int64_t idx) {
-      const int p = FindPiece(roff, npeer, idx);
-      const std::int64_t e = idx - roff(p);
-      const int y = static_cast<int>(e % y2c);
-      const int x = static_cast<int>((e/y2c) % xc);
-      const int z = zch(p) + static_cast<int>(e/(static_cast<std::int64_t>(y2c)*xc));
-      zpen((static_cast<std::int64_t>(x)*y2c + y)*nz + z) =
-          Complex(rbuf(2*idx), rbuf(2*idx + 1));
-    });
-  }
-  Kokkos::fence();
+  Transpose(2, false);
   time_[4] = timer.seconds();
-
-  // ---- z transform ----
   timer.reset();
-  fz_->Forward(zpen_.data(), static_cast<std::int64_t>(xc)*y2c);
+  fz_->Forward(zpen_.data(), zpen_.extent(0)/n_[2]);
   Kokkos::fence();
   time_[5] = timer.seconds();
   return zpen_;
+}
+
+//----------------------------------------------------------------------------------------
+//! Invert the z and y transforms before restoring the omitted x frequencies.
+//  LocalFFT uses unnormalized transforms, so apply 1/N exactly once.
+
+CplxArray1D PencilFFT::InversePencils(const CplxArray1D &coef) {
+  if (!active_) return CplxArray1D();
+  auto dst = slab_.zpencil ? zpen_ : ypen_;
+  if (coef.extent(0) != dst.extent(0)) PFFatal("inverse spectrum has wrong local size");
+  if (coef.data() != dst.data()) Kokkos::deep_copy(dst, coef);
+  if (slab_.zpencil) {
+    fz_->Inverse(zpen_.data(), zpen_.extent(0)/n_[2]);
+    Transpose(2, true);
+  }
+  fy_->Inverse(ypen_.data(), ypen_.extent(0)/n_[1]);
+  Transpose(1, true);
+  fx_->Inverse(xpen_.data(), xpen_.extent(0)/n_[0]);
+
+  const double scale = 1.0/(static_cast<double>(n_[0])*n_[1]*n_[2]);
+  const auto xp = xpen_;
+  Kokkos::parallel_for("pfft_normalize",
+  Kokkos::RangePolicy<DevExeSpace, std::int64_t>(0, RealLayout().Size()),
+  KOKKOS_LAMBDA(const std::int64_t q) {
+    xp(q) = Complex(xp(q).real()*scale, 0.0);
+  });
+  return xp;
+}
+
+void PencilFFT::Inverse(const CplxArray1D &coef, const DvceArray4D<double> &out) {
+  InversePencils(coef);
+  RemapBlocks(out, true);
 }
 
 }  // namespace fft
