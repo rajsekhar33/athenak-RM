@@ -63,7 +63,15 @@ The MC option uses the transverse slope limiter found in AthenaPK.
 
 Explicit conduction contributes to the energy flux in the ordinary RK update.
 Its conservative density-aware timestep bound uses
-`alpha_iso + 4*ndim*alpha_aniso`, where `ndim` counts active spatial directions.
+`alpha_iso + aniso_dt_factor*ndim*alpha_aniso`, where `ndim` counts active spatial
+directions. `aniso_dt_factor` defaults to 4, which is conservative. The limiters allow
+transverse slopes up to four times the smallest contributing difference; for equal
+cell spacing and forward Euler stages this requires a factor of 1, 1.29 or 1.13 in
+one, two or three dimensions. Values below these are not covered by the estimate, and
+neither are unequal cell spacings or refined meshes. The same bound sets the RKL2 stage
+count, where a reduced factor is supported by tests rather than by a proof. The
+parameter applies only to constant, unsaturated coefficients: changing it together with
+Spitzer or saturated conduction is an error.
 Neither limiter eliminates resolution-dependent cross-field diffusion.
 
 ## Spitzer conductivity and physical units

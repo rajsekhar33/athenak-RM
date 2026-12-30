@@ -530,6 +530,12 @@ Conduction::Conduction(std::string block, MeshBlockPack *pp, ParameterInput *pin
   // Read parameters for thermal diffusivity (if any)
   alpha_iso = pin->GetOrAddReal(block,"alpha_iso", 0.0);
   alpha_aniso = pin->GetOrAddReal(block,"alpha_aniso", 0.0);
+  // Factor per dimension in the constant anisotropic timestep bound (see NewTimeStep).
+  aniso_dt_factor = pin->GetOrAddReal(block,"aniso_dt_factor", 4.0);
+  if (!std::isfinite(aniso_dt_factor) || aniso_dt_factor < 1.0) {
+    std::cerr << "aniso_dt_factor must be finite and at least 1" << std::endl;
+    std::exit(EXIT_FAILURE);
+  }
   alpha_spitzer = pin->GetOrAddBoolean(block,"alpha_spitzer", false);
   std::string limiter = pin->GetOrAddString(block,"anisotropic_limiter","vanleer");
   if (limiter != "vanleer" && limiter != "mc") {
@@ -550,6 +556,12 @@ Conduction::Conduction(std::string block, MeshBlockPack *pp, ParameterInput *pin
     std::exit(EXIT_FAILURE);
   }
   saturated = saturation == "cowie_mckee";
+  // SpitzerTimeStep keeps its own fixed factor, so do not ignore the request silently.
+  if (aniso_dt_factor != 4.0 && (saturated || alpha_spitzer)) {
+    std::cerr << "aniso_dt_factor applies only to constant, unsaturated conduction"
+              << std::endl;
+    std::exit(EXIT_FAILURE);
+  }
   if (!saturated && pin->DoesParameterExist(block, "saturation_phi")) {
     std::cerr << "saturation_phi requires conduction_saturation=cowie_mckee"
               << std::endl;
@@ -1213,10 +1225,13 @@ void Conduction::NewTimeStep(const DvceArray5D<Real> &w0, const EOS_Data &eos_da
   const int ndim = three_d ? 3 : (multi_d ? 2 : 1);
   // Deliberately conservative explicit bound for the limited cross derivatives.
   // |b_i b_j| <= 1 and 1/(dx_i dx_j) <= (1/dx_i^2+1/dx_j^2)/2;
-  // allow a factor four per dimension for the nested limited slopes. Arithmetic
-  // face densities below bound the harmonic density in the anisotropic flux.
-  // This bound is not a proof of nonlinear STS or refined-mesh acceptance.
-  Real alpha0 = alpha_iso + 4.0*ndim*alpha_aniso;
+  // allow a factor per dimension, four by default, for the nested limited slopes.
+  // Each limited slope is at most four times the smallest contributing difference, so
+  // with equal spacing dx the face row sums give 1/dt <= 2*ndim*c*alpha_aniso/dx^2,
+  // c = (1+sqrt(1+16*(ndim-1)))/2. That needs a factor c/ndim: 1, 1.29 and 1.13 in 1, 2
+  // and 3 dimensions. Arithmetic face densities below bound the harmonic density in the
+  // anisotropic flux. This is not a proof of nonlinear STS or refined-mesh acceptance.
+  Real alpha0 = alpha_iso + aniso_dt_factor*ndim*alpha_aniso;
 
   // find smallest timestep for thermal conduction in each cell
   // Note loop over all cells needed even for constant conductivity

@@ -178,6 +178,16 @@ if needed; source application and work callbacks are not executed within retries
 These state checks do not estimate truncation error or guarantee dissipation.
 Stiff modes require timestep-convergence checks of velocity and thermal energy.
 
+The first half-sweep usually changes the refreshed bound slightly. By default any
+excess, however small, halves the cycle. `<time>/sts_cfl_tolerance` (default 0, at
+most 0.05) accepts a cycle that exceeds the refreshed bound by up to that fraction,
+and a cycle that is still rejected shrinks to 0.99 of the bound instead of halving.
+A value of 0.002 removed nearly all retries in driven stratified turbulence. The
+tolerance applies to the combined fluid, source, user and explicit-diffusion bound,
+so leave that much margin in `cfl_number`. It has no effect unless the cycle is
+rechecked, which requires STS viscosity, Spitzer resistivity STS, or nonlinear
+conduction STS together with another STS process.
+
 ## Refinement and callback restrictions
 
 Refinement support is isotropic only. For ideal Hydro viscosity STS with conserved

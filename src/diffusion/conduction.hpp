@@ -30,6 +30,7 @@ class Conduction {
   Real dt_transport;  // CFL-free saturation donor bound; never STS-accelerated
   Real alpha_iso;       // isotropic thermal diffusivity
   Real alpha_aniso;     // anisotropic thermal diffusivity
+  Real aniso_dt_factor; // safety factor per dimension in its timestep bound
   bool alpha_spitzer;   // switch to turn on Spitzer conductivity
   Real spitzer_kappa0_code = 0.0;  // K(theta) = K0 theta^(5/2), theta = p/rho
   bool spitzer_field_aligned = false;

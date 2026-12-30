@@ -77,6 +77,13 @@ Mesh::Mesh(ParameterInput *pin) :
     std::exit(EXIT_FAILURE);
   }
 
+  sts_cfl_tolerance = pin->GetOrAddReal("time", "sts_cfl_tolerance", 0.0);
+  if (!(sts_cfl_tolerance >= 0.0 && sts_cfl_tolerance <= static_cast<Real>(0.05))) {
+    std::cout << "### FATAL ERROR in " << __FILE__ << " at line " << __LINE__ << std::endl
+              << "<time>/sts_cfl_tolerance must be between 0 and 0.05" << std::endl;
+    std::exit(EXIT_FAILURE);
+  }
+
   // Set physical size and number of cells in mesh (root level)
   mesh_size.x1min = pin->GetReal("mesh", "x1min");
   mesh_size.x1max = pin->GetReal("mesh", "x1max");
