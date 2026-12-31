@@ -591,6 +591,23 @@ class TrackedParticleOutput : public BaseTypeOutput {
 };
 
 //----------------------------------------------------------------------------------------
+//! \class TransferOutput
+//  \brief Compressible MHD energy transfer between Fourier shells.
+class TransferOutput : public BaseTypeOutput {
+ public:
+  TransferOutput(ParameterInput *pin, Mesh *pm, OutputParameters op);
+  ~TransferOutput() override;
+  TransferOutput(const TransferOutput &) = delete;
+  TransferOutput &operator=(const TransferOutput &) = delete;
+  void LoadOutputData(Mesh *pm) override;
+  void WriteOutputFile(Mesh *pm, ParameterInput *pin) override;
+  struct Impl;
+
+ private:
+  Impl *impl_;
+};
+
+//----------------------------------------------------------------------------------------
 //! \class Outputs
 //  \brief root class for all Athena++ outputs. Provides a std::vector of BaseTypeOutputs,
 //   with each element representing one mode/format of output to be made.

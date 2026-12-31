@@ -169,7 +169,7 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
   // and add to linked list of BaseTypeOutputs.
 
   int num_hst=0, num_rst=0, num_log=0; // count # of hst,rst,log outputs
-  std::vector<std::string> sf_spec_dirs;  // unique directories for sf/spec/area outputs
+  std::vector<std::string> sf_spec_dirs;  // unique directories for analysis outputs
   for (auto it = pin->block.begin(); it != pin->block.end(); ++it) {
     if (it->block_name.compare(0, 6, "output") == 0) {
       OutputParameters opar;  // define temporary OutputParameters struct
@@ -215,7 +215,8 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
           opar.file_type.compare("log") != 0 &&
           opar.file_type.compare("trk") != 0 &&
           opar.file_type.compare("sf") != 0 &&
-          opar.file_type.compare("spec") != 0) {
+          opar.file_type.compare("spec") != 0 &&
+          opar.file_type.compare("transfer") != 0) {
         opar.variable = pin->GetString(opar.block_name, "variable");
         opar.file_id = pin->GetOrAddString(opar.block_name,"id",opar.variable);
       }
@@ -316,7 +317,8 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
           opar.file_type.compare("pbin") != 0 &&
           opar.file_type.compare("log") != 0 &&
           opar.file_type.compare("sf") != 0 &&
-          opar.file_type.compare("spec") != 0) {
+          opar.file_type.compare("spec") != 0 &&
+          opar.file_type.compare("transfer") != 0) {
         opar.variable = pin->GetString(opar.block_name, "variable");
         opar.file_id = pin->GetOrAddString(opar.block_name,"id",opar.variable);
       }
@@ -503,6 +505,42 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
         ParseRegionRestriction(pin, pm, &opar);
         pnode = new ProfileOutput(pin,pm,opar);
         pout_list.insert(pout_list.begin(),pnode);
+      } else if (opar.file_type == "transfer") {
+        const auto &block = opar.block_name;
+        if (opar.slice1 || opar.slice2 || opar.slice3 || opar.gid >= 0 ||
+            opar.include_gzs) {
+          std::cout << "### FATAL ERROR: " << block
+                    << " requires the full mesh without ghost cells" << std::endl;
+          std::exit(EXIT_FAILURE);
+        }
+        for (const char *key : {"variable", "variables", "weights", "x1_min", "x1_max",
+             "x2_min", "x2_max", "x3_min", "x3_max", "strat", "skip",
+             "select1_variable", "select1_min", "select1_max", "select2_variable",
+             "select2_min", "select2_max", "nbin", "logscale", "bin_min", "bin_max",
+             "k_min", "k_max", "r_min", "r_max", "orders", "method",
+             "dealias", "mass_weighted", "weight_mode"}) {
+          if (pin->DoesParameterExist(block, key)) {
+            std::cout << "### FATAL ERROR: " << block << " (transfer) does not support "
+                      << key << std::endl;
+            std::exit(EXIT_FAILURE);
+          }
+        }
+        opar.variable = "mhd_w_d";  // validate the MHD module in BaseTypeOutput
+        opar.file_id = pin->GetOrAddString(block, "id", block);
+        if (opar.file_id.empty() || opar.file_id.find('/') != std::string::npos) {
+          std::cout << "### FATAL ERROR: " << block
+                    << " requires a nonempty transfer id without '/'" << std::endl;
+          std::exit(EXIT_FAILURE);
+        }
+        const std::string dir = "transfer_" + opar.file_id;
+        if (std::find(sf_spec_dirs.begin(), sf_spec_dirs.end(), dir) !=
+            sf_spec_dirs.end()) {
+          std::cout << "### FATAL ERROR: duplicate output directory " << dir << std::endl;
+          std::exit(EXIT_FAILURE);
+        }
+        sf_spec_dirs.push_back(dir);
+        pnode = new TransferOutput(pin, pm, opar);
+        pout_list.insert(pout_list.begin(), pnode);
       } else if (opar.file_type.compare("sf") == 0 ||
                  opar.file_type.compare("spec") == 0) {
         // variables, then any non-unit weights, each loaded once into outvars

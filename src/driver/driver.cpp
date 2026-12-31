@@ -864,8 +864,11 @@ void Driver::ExecutePreSTSSweep(Mesh *pm) {
     if (!std::isfinite(bound) || bound <= 0.0) {
       GuardedSTSFatal("invalid refreshed fluid timestep");
     }
-    const bool retry = pm->dt > bound*(1.0+64.0*std::numeric_limits<Real>::epsilon());
-    const Real next_dt = retry ? std::min(0.5*pm->dt, bound) : pm->dt;
+    const bool retry = pm->dt > bound*(1.0+pm->sts_cfl_tolerance+
+                                        64.0*std::numeric_limits<Real>::epsilon());
+    // With a tolerance, a rejected step shrinks to just below the new bound.
+    const Real next_dt = !retry ? pm->dt : (pm->sts_cfl_tolerance > 0.0 ?
+                         0.99*bound : std::min(0.5*pm->dt, bound));
     if (global_variable::my_rank == 0) {
       const auto precision = std::cout.precision();
       std::cout << std::setprecision(std::numeric_limits<Real>::max_digits10)

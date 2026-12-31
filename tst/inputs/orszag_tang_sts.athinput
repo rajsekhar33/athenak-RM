@@ -1,0 +1,59 @@
+# AthenaK input file for RKL2 tests in a decaying Orszag-Tang vortex with viscosity and
+# field-aligned conduction. The tests select the z spacing and transport settings.
+# See test_sts_cfl_tolerance_cpu.py and test_aniso_dt_factor_cpu.py in
+# tst/test_suite/diffusion/.
+
+<job>
+basename  = orszag_tang_sts
+
+<mesh>
+nghost    = 2
+nx1       = 32
+x1min     = -0.5
+x1max     = 0.5
+ix1_bc    = periodic
+ox1_bc    = periodic
+nx2       = 32
+x2min     = -0.5
+x2max     = 0.5
+ix2_bc    = periodic
+ox2_bc    = periodic
+nx3       = 1
+x3min     = -0.125
+x3max     = 0.125
+ix3_bc    = periodic
+ox3_bc    = periodic
+
+<meshblock>
+nx1       = 32
+nx2       = 32
+nx3       = 1
+
+<time>
+evolution  = dynamic
+integrator = rk3
+sts_integrator = rkl2
+sts_max_dt_ratio = 64
+sts_cfl_tolerance = 0.0
+cfl_number = 0.3
+nlim       = -1
+tlim       = 0.2
+ndiag      = 1
+
+<mhd>
+eos         = ideal
+reconstruct = plm
+rsolver     = hlld
+gamma       = 1.66666666667
+nu_iso      = 0.01
+viscosity_integrator = sts
+alpha_aniso = 0.0
+conductivity_integrator = explicit
+
+<problem>
+pgen_name = orszag_tang
+
+<output1>
+file_type   = hst
+data_format = %24.16e
+dt          = 0.05
