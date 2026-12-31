@@ -780,7 +780,7 @@ struct SFFourierBins {
 // ctor: reads and validates the sf input block, builds sampling strata and budgets
 
 SFOutput::SFOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
-    BaseTypeOutput(pin, pm, op),
+    OutputType(pin, pm, op),
     rbins_("sf_rbins", 1), cdf_c_("sf_cdf_c", 1),
     h_box_("sf_hbox", 1, 6), box_("sf_box", 1, 6),
     box_offset_("sf_box_offset", 1), h_box_offset_("sf_hbox_offset", 1),
@@ -837,7 +837,7 @@ SFOutput::SFOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
   // correlation: one product
   nq_ = (mode_ == 0) ? nvar_ : ((mode_ == 1) ? 2 : ((mode_ == 2) ? 4 : 1));
 
-  // outvars were loaded in variable_list order by BaseTypeOutput: one entry per name
+  // outvars were loaded in variable_list order by OutputType: one entry per name
   if (out_params.contains_derived) {
     SFFatal(blk, "derived variables are not yet supported by sf output (except the "
                  "computed variables temperature and pressure)");

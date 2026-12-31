@@ -156,7 +156,7 @@ struct SpecModeEval {
 // ctor: parse, build the selection, k bins, window and the transform plan
 
 SpectrumOutput::SpectrumOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
-    BaseTypeOutput(pin, pm, op), time_setup_(0.0), time_fft_(0.0), time_bin_(0.0),
+    OutputType(pin, pm, op), time_setup_(0.0), time_fft_(0.0), time_bin_(0.0),
     bin_passes_(0.0), bin_global_(0.0),
     mem_device_(0.0), mem_host_(0.0) {
   for (int i = 0; i < 6; ++i) time_stage_[i] = 0.0;

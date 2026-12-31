@@ -38,11 +38,11 @@
 #include "checkpoint_metadata.hpp"
 
 //----------------------------------------------------------------------------------------
-// ctor: also calls BaseTypeOutput base class constructor
+// ctor: also calls OutputType base class constructor
 
 ParticleRestartOutput::ParticleRestartOutput(ParameterInput *pin, Mesh *pm,
                                              OutputParameters op) :
-  BaseTypeOutput(pin, pm, op) {
+  OutputType(pin, pm, op) {
   // create new directory for this output
   mkdir("prst",0775);
   bool single_file_per_rank = op.single_file_per_rank;

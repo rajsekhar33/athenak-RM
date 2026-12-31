@@ -32,10 +32,10 @@
 //!   slice_x3    = 0.0       # slice at x3
 //!
 //! Each <output[n]> block will result in a new node being created in a linked list of
-//! BaseTypeOutput stored in the Outputs class.  During a simulation, outputs are made
+//! OutputType stored in the Outputs class.  During a simulation, outputs are made
 //! when the simulation time satisfies the criteria implemented in the Driver class.
 //!
-//! To implement a new output type, write a new BaseTypeOutput derived class and construct
+//! To implement a new output type, write a new OutputType derived class and construct
 //! an object of this class in the Outputs constructor at the location indicated by the
 //! comment text: 'NEW_OUTPUT_TYPES'.
 //========================================================================================
@@ -166,7 +166,7 @@ Real GetOutputReal(ParameterInput *pin, const std::string &blk, const std::strin
 
 Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
   // loop over input block names.  Find those that start with "output", read parameters,
-  // and add to linked list of BaseTypeOutputs.
+  // and add to linked list of OutputTypes.
 
   int num_hst=0, num_rst=0, num_log=0; // count # of hst,rst,log outputs
   std::vector<std::string> sf_spec_dirs;  // unique directories for analysis outputs
@@ -354,9 +354,9 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
       opar.data_format = pin->GetOrAddString(opar.block_name, "data_format", "%12.5e");
       opar.data_format.insert(0, " "); // prepend with blank to separate columns
 
-      // Construct new BaseTypeOutput according to file format
+      // Construct new OutputType according to file format
       // NEW_OUTPUT_TYPES: Add block to construct new types here
-      BaseTypeOutput *pnode;
+      OutputType *pnode;
       if (opar.file_type.compare("tab") == 0) {
         pnode = new FormattedTableOutput(pin,pm,opar);
         pout_list.insert(pout_list.begin(),pnode);
@@ -525,7 +525,7 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
             std::exit(EXIT_FAILURE);
           }
         }
-        opar.variable = "mhd_w_d";  // validate the MHD module in BaseTypeOutput
+        opar.variable = "mhd_w_d";  // validate the MHD module in OutputType
         opar.file_id = pin->GetOrAddString(block, "id", block);
         if (opar.file_id.empty() || opar.file_id.find('/') != std::string::npos) {
           std::cout << "### FATAL ERROR: " << block
@@ -673,7 +673,7 @@ Outputs::Outputs(ParameterInput *pin, Mesh *pm) {
         pnode = new SphericalSurfaceOutput(pin,pm,opar);
         pout_list.insert(pout_list.begin(),pnode);
       } else if (opar.file_type.compare("rst") == 0) {
-      // Add restarts to the tail end of BaseTypeOutput list, so file counters for other
+      // Add restarts to the tail end of OutputType list, so file counters for other
       // output types are up-to-date in restart file
         opar.single_file_per_rank = pin->GetOrAddBoolean(opar.block_name,
           "single_file_per_rank", false);
@@ -729,7 +729,7 @@ void OutputParameters::ReserveOutput(Mesh *pm, ParameterInput *pin) {
 
 Outputs::~Outputs() {
   // Must manually delete memory assigned to each OutputType object stored in pout_list
-  for (BaseTypeOutput* pnode : pout_list) {
+  for (OutputType* pnode : pout_list) {
     delete pnode;
   }
   pout_list.clear();

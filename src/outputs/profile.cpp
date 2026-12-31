@@ -15,6 +15,7 @@
 //  post-processing), the profile's mean is computed here, host-side, right after the
 //  MPI reduce, so the written file is immediately plot-ready.
 
+#include <utility>  // std::make_pair
 #include <sys/stat.h>  // mkdir
 
 #include <cmath>
@@ -40,10 +41,10 @@
 #include "Kokkos_ScatterView.hpp"
 
 //----------------------------------------------------------------------------------------
-// Constructor: also calls BaseTypeOutput base class constructor
+// Constructor: also calls OutputType base class constructor
 
 ProfileOutput::ProfileOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
-  BaseTypeOutput(pin, pm, op), profile_data(op.nbin) {
+  OutputType(pin, pm, op), profile_data(op.nbin) {
   // create directory for this profile's output
   std::string dir_name;
   dir_name.assign("prof_");
@@ -126,7 +127,7 @@ ProfileOutput::ProfileOutput(ParameterInput *pin, Mesh *pm, OutputParameters op)
 void ProfileOutput::LoadOutputData(Mesh *pm) {
   // Calculate derived variable, if required
   if (out_params.contains_derived) {
-    ComputeDerivedVariable(out_params.variable, pm);
+    ComputeDerivedOutputs(pm);
   }
 
   // Pointer for initial determination
@@ -172,7 +173,8 @@ void ProfileOutput::LoadOutputData(Mesh *pm) {
   DvceArray5D<Real> outvars_device("outvars_device", outvars.size(), nmb, nx3, nx2, nx1);
   for (std::size_t i = 0; i < outvars.size(); ++i) {
     auto d_slice = Kokkos::subview(*(outvars[i].data_ptr),
-      Kokkos::ALL(), outvars[i].data_index, Kokkos::ALL(), Kokkos::ALL(), Kokkos::ALL());
+      std::make_pair(0, nmb), outvars[i].data_index,
+      Kokkos::ALL(), Kokkos::ALL(), Kokkos::ALL());
     auto d_target_slice = Kokkos::subview(outvars_device, i,
       Kokkos::ALL(), Kokkos::ALL(), Kokkos::ALL(), Kokkos::ALL());
     Kokkos::deep_copy(d_target_slice, d_slice);

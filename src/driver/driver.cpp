@@ -46,7 +46,7 @@ namespace {
 
 // Writers use the current filename. Embedded parameters, including the fluid
 // restart header, must already describe the next unused filename for every stream.
-void WriteOutputBatch(const std::vector<BaseTypeOutput*> &outputs,
+void WriteOutputBatch(const std::vector<OutputType*> &outputs,
                       Mesh *pm, ParameterInput *pin) {
   for (auto *out : outputs) {
     out->out_params.ReserveOutput(pm, pin);
@@ -1170,7 +1170,7 @@ void Driver::Execute(Mesh *pmesh, ParameterInput *pin, Outputs *pout, bool wdfla
       // Keep analysis outputs here (some consume completed-step fluxes). Stage
       // only the list of due checkpoints, not their old-topology data.
       pmesh->checkpoint_ready = false;
-      std::vector<BaseTypeOutput*> diagnostics, due_checkpoints;
+      std::vector<OutputType*> diagnostics, due_checkpoints;
       // Sample wall time once so paired checkpoints see the same trigger.
       const float wall = static_cast<float>(UpdateWallClock());
       const bool before_limit = static_cast<float>(pmesh->time) < static_cast<float>(tlim);
@@ -1214,7 +1214,7 @@ void Driver::Execute(Mesh *pmesh, ParameterInput *pin, Outputs *pout, bool wdfla
 //!  and printing diagnostic messages
 
 void Driver::Finalize(Mesh *pmesh, ParameterInput *pin, Outputs *pout) {
-  std::vector<BaseTypeOutput*> diagnostics, checkpoints;
+  std::vector<OutputType*> diagnostics, checkpoints;
   bool need_checkpoint = false;
   for (auto *out : pout->pout_list) {
     const auto &op = out->out_params;

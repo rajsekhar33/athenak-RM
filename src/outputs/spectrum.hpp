@@ -31,9 +31,9 @@
 
 //----------------------------------------------------------------------------------------
 //! \class SpectrumOutput
-//  \brief derived BaseTypeOutput class for on-the-fly power spectra
+//  \brief derived OutputType class for on-the-fly power spectra
 
-class SpectrumOutput : public BaseTypeOutput {
+class SpectrumOutput : public OutputType {
  public:
   SpectrumOutput(ParameterInput *pin, Mesh *pm, OutputParameters oparams);
   ~SpectrumOutput();

@@ -14,7 +14,7 @@
 
 struct AreaOutputState;
 
-class AreaOutput : public BaseTypeOutput {
+class AreaOutput : public OutputType {
  public:
   AreaOutput(ParameterInput *pin, Mesh *pm, OutputParameters oparams);
   ~AreaOutput();

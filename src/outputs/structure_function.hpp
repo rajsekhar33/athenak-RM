@@ -95,9 +95,9 @@ struct SFGeom {
 
 //----------------------------------------------------------------------------------------
 //! \class SFOutput
-//  \brief derived BaseTypeOutput class for on-the-fly structure functions
+//  \brief derived OutputType class for on-the-fly structure functions
 
-class SFOutput : public BaseTypeOutput {
+class SFOutput : public OutputType {
  public:
   SFOutput(ParameterInput *pin, Mesh *pm, OutputParameters oparams);
   ~SFOutput();

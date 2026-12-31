@@ -904,7 +904,7 @@ void AreaCheckDestination(const OutputParameters &op, const AreaOutputState &s) 
 }  // namespace
 
 AreaOutput::AreaOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
-    BaseTypeOutput(pin,pm,op), state_(new AreaOutputState) {
+    OutputType(pin,pm,op), state_(new AreaOutputState) {
   auto &s = *state_;
   const auto &block = out_params.block_name;
   auto *pack = pm->pmb_pack;
@@ -1105,7 +1105,7 @@ void AreaOutput::LoadOutputData(Mesh *pm) {
   auto &s = *state_;
   AreaValidateGeometry(pm,s);
   AreaCheckDestination(out_params,s);
-  if (out_params.contains_derived) ComputeDerivedVariable(out_params.variable,pm);
+  if (out_params.contains_derived) ComputeDerivedOutputs(pm);
   const auto source = *outvars[s.component].data_ptr;
   const int component = outvars[s.component].data_index;
   const auto ind = pm->mb_indcs;

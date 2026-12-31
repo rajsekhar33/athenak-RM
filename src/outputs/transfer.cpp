@@ -361,7 +361,7 @@ struct TransferOutput::Impl {
 //! \brief Validate a whole-volume, periodic Cartesian MHD analysis and set shell edges.
 
 TransferOutput::TransferOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
-    BaseTypeOutput(pin, pm, op), impl_(new Impl) {
+    OutputType(pin, pm, op), impl_(new Impl) {
   using transfer::Fail;
   const auto &block = op.block_name;
   auto &cfg = *impl_;
