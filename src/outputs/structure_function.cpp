@@ -7,13 +7,11 @@
 //  \brief on-the-fly structure functions (file_type = sf). See structure_function.hpp
 //  and docs/structure_function_output.md for the estimator contract.
 //
-//  Stored quantities (unordered-pair convention, as in structure_functions.py):
-//    T[p,b] = 1/2 sum_{ordered valid pairs in bin b} |w2*q2 - w1*q1|^p
-//    W[b]   = 1/2 sum (w1 + w2)       (Python weight_sum_bin)
-//    C[b]   = 1/2 sum 1               (pair count; mean S_p = T/C)
-//    n[b]   = raw accepted evaluations (Python num_bin_points)
-//  T, W, C are importance-weighted estimates; each replicate estimates them for the full
-//  population and the reported values are the replicate average.
+//  For field increments, T sums |w2*q2 - w1*q1|^p over unordered valid pairs.
+//  W sums w1 + w2 and C counts pairs. The moment is T/C.
+//  Sampling reports importance-weighted sums averaged over replicates.
+//  FFT pair weighting sums w1*w2*|q2 - q1|^2 and divides by W = sum(w1*w2).
+//  Correlations use a symmetric product and W = 2*sum(w1*w2).
 
 #include <sys/stat.h>  // mkdir
 
@@ -36,6 +34,7 @@
 #include "coordinates/cell_locations.hpp"
 #include "coordinates/coordinates.hpp"
 #include "eos/eos.hpp"
+#include "fft/pencil_fft.hpp"
 #include "hydro/hydro.hpp"
 #include "mesh/mesh.hpp"
 #include "mhd/mhd.hpp"
@@ -651,6 +650,130 @@ bool SFWriteHeader(FILE *pfile, const std::string &meta) {
   return ok;
 }
 
+// A separate binary mask tracks which cells have positive weight. Field mode
+// measures increments of w*q. Pair mode measures increments of q with a factor
+// of w at each endpoint. Raw two-point correlations also use both weights.
+constexpr int kSFMask = -2;
+constexpr int kSFWeight = -1;
+
+struct SFFourierInput {
+  SFFieldSet fields;
+  DvceArray2D<int> box;
+  int wf, is, js, ks;
+  bool pair_weight;
+
+  KOKKOS_INLINE_FUNCTION
+  double Weight(int m, int k, int j, int i) const {
+    if (i < box(m, 0) || i > box(m, 1) || j < box(m, 2) || j > box(m, 3) ||
+        k < box(m, 4) || k > box(m, 5)) return 0.0;
+    return wf < 0 ? 1.0 : fields.Get(wf, m, k+ks, j+js, i+is);
+  }
+
+  KOKKOS_INLINE_FUNCTION
+  double Value(int field, double w, int m, int k, int j, int i) const {
+    const double q = fields.Get(field, m, k+ks, j+js, i+is);
+    return pair_weight ? q : w*q;
+  }
+};
+
+using SFGridRange = Kokkos::MDRangePolicy<DevExeSpace, Kokkos::Rank<4>>;
+
+// Return a view into the transform's scratch space. A retained spectrum needs a
+// copy before the next transform. Center the increment field to reduce
+// cancellation when a large uniform component is present. Keep correlation means.
+fft::CplxArray1D SFTransform(fft::PencilFFT &plan, const SFGridRange &cells,
+                            DvceArray4D<double> in, SFFourierInput src, int a,
+                            double ma = 0.0, int b = -1, double mb = 0.0) {
+  Kokkos::parallel_for("sf_fft_fill", cells,
+  KOKKOS_LAMBDA(int m, int k, int j, int i) {
+    const double w = src.Weight(m, k, j, i);
+    double x = 0.0;
+    if (w > 0.0) {
+      if (a == kSFMask) {
+        x = 1.0;
+      } else if (a == kSFWeight) {
+        x = w;
+      } else {
+        x = src.Value(a, w, m, k, j, i) - ma;
+        if (b >= 0) x *= src.Value(b, w, m, k, j, i) - mb;
+        // Both q_i and q_i*q_j receive a single weight at this endpoint.
+        if (src.pair_weight) x *= w;
+      }
+    }
+    in(m, k, j, i) = x;
+  });
+  return plan.Forward(in);
+}
+
+fft::CplxArray1D SFKeep(const fft::CplxArray1D &src) {
+  fft::CplxArray1D saved("sf_fft_keep", src.extent(0));
+  if (src.extent(0) > 0) Kokkos::deep_copy(saved, src);
+  return saved;
+}
+
+// For every lag both endpoint orientations are counted. Only the real part
+// of A*conj(B) contributes to the symmetric correlation. Half-spectrum
+// multiplicities are handled by the inverse transform.
+KOKKOS_INLINE_FUNCTION
+double SFRealProduct(fft::Complex a, fft::Complex b) {
+  return a.real()*b.real() + a.imag()*b.imag();
+}
+
+void SFCross(fft::CplxArray1D a, fft::CplxArray1D b) {
+  Kokkos::parallel_for("sf_fft_cross", fft::FFTPolicy(0, a.extent(0)),
+  KOKKOS_LAMBDA(const int64_t f) {
+    a(f) = fft::Complex(SFRealProduct(a(f), b(f)), 0.0);
+  });
+}
+
+// Accumulate ordered lags with the 1/2 for unordered pairs included exactly
+// once. For the tensor, project each symmetric element before radial binning.
+// Binning the numerators and overlap separately preserves the pair weighting.
+struct SFFourierBins {
+  fft::RealSlab slab;
+  SFGeom geom;
+  DvceArray1D<double> edges, T, W, C, overlap;
+  int nb, nq, iw;
+  double ncell;
+  bool full, pair_weight;
+
+  void Add(fft::CplxArray1D lag, int q, int a = -1, int b = -1,
+           double offset = 0.0) const {
+    const auto bin = *this;
+    Kokkos::parallel_for("sf_fft_bin", fft::FFTPolicy(0, slab.Size()),
+    KOKKOS_LAMBDA(const int64_t f) {
+      const double n = bin.full ? bin.ncell : bin.overlap(f);
+      if (n == 0.0) return;
+      int i, j, k;
+      bin.slab.Global(f, i, j, k);
+      if (i == 0 && j == 0 && k == 0) return;
+      double d[3];
+      const double r = bin.geom.Separation(SFMinImage(i, true, bin.slab.nx),
+                                           SFMinImage(j, true, bin.slab.ny),
+                                           SFMinImage(k, true, bin.slab.nz),
+                                           d[0], d[1], d[2]);
+      const int l = SFBinIndex(bin.edges, bin.nb, r);
+      if (l < 0 || l >= bin.nb) return;
+      if (q < 0) {
+        const int64_t idx = static_cast<int64_t>(bin.iw)*bin.nb + l;
+        const double w = q == kSFMask ? n : lag(f).real();
+        Kokkos::atomic_add(&bin.C(idx), 0.5*n);
+        Kokkos::atomic_add(&bin.W(idx), bin.pair_weight ? 0.5*w : w);
+      } else {
+        const int64_t idx = (static_cast<int64_t>(bin.iw)*bin.nq + q)*bin.nb + l;
+        const double v = offset + lag(f).real();
+        if (a < 0) {
+          Kokkos::atomic_add(&bin.T(idx), v);
+        } else {
+          const double longitudinal = (a == b ? 1.0 : 2.0)*d[a]*d[b]/(r*r)*v;
+          Kokkos::atomic_add(&bin.T(idx), longitudinal);
+          Kokkos::atomic_add(&bin.T(idx + bin.nb), (a == b ? v : 0.0) - longitudinal);
+        }
+      }
+    });
+  }
+};
+
 }  // namespace
 
 //----------------------------------------------------------------------------------------
@@ -879,7 +1002,49 @@ SFOutput::SFOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
 
   // ---- separation bins: Python radial_bin_edges, defaults rmin=min dx, rmax=half
   // box diagonal ----
-  max_order_ = pin->GetOrAddInteger(blk, "max_order", 10);
+  const std::string method = pin->DoesParameterExist(blk, "method") ?
+      pin->GetString(blk, "method") : "sample";
+  if (method != "sample" && method != "fft") {
+    SFFatal(blk, "method must be sample or fft");
+  }
+  use_fft_ = (method == "fft");
+  if (use_fft_ && (mode_ == 0 || mode_ == 1)) {
+    const auto weighting = pin->GetOrAddString(blk, "weight_mode", "field");
+    if (weighting != "field" && weighting != "pair") {
+      SFFatal(blk, "weight_mode must be field or pair");
+    }
+    pair_weight_ = (weighting == "pair");
+  } else if (pin->DoesParameterExist(blk, "weight_mode")) {
+    SFFatal(blk, "weight_mode requires method=fft and mode=scalar or long_trans");
+  }
+  if (use_fft_) {
+    if (mode_ == 2) SFFatal(blk, "aniso_mhd requires method=sample");
+    const std::string order = mode_ == 3 ? "1" : "2";
+    if (pin->GetOrAddString(blk, "orders", order) != order) {
+      SFFatal(blk, "method=fft with mode=" + mode + " requires orders=" + order);
+    }
+    for (const char *name : {"max_order", "nreplicate", "ndraw_block", "nsample_global",
+                            "nanchor_global", "seed", "sf_halo", "sparse", "kernel",
+                            "hist_nbin", "hist_min", "hist_max", "hist_scale"}) {
+      if (pin->DoesParameterExist(blk, name)) {
+        SFFatal(blk, std::string(name) + " belongs to method=sample");
+      }
+    }
+    if (pin->GetOrAddBoolean(blk, "histogram", false)) {
+      SFFatal(blk, "increment histograms require method=sample");
+    }
+    const std::string transport = pin->GetOrAddString(blk, "transport", "device");
+    if (transport != "device" && transport != "host") {
+      SFFatal(blk, "transport must be device or host");
+    }
+    fft_host_ = (transport == "host");
+    max_order_ = 1;  // one stored order, identified by orders in the v2 header
+  } else {
+    if (pin->DoesParameterExist(blk, "orders")) {
+      SFFatal(blk, "orders requires method=fft; use max_order for method=sample");
+    }
+    max_order_ = pin->GetOrAddInteger(blk, "max_order", 10);
+  }
   nbin_prll_ = nbin_perp_ = 0;
   if (mode_ == 2) {
     // get_sf_aniso_mhd_mb defaults
@@ -932,6 +1097,30 @@ SFOutput::SFOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
     make_edges(rbins_perp_, nbin_perp_);
   }
 
+  // Both methods use the same cell-centre selection and radial edges.
+#if MPI_PARALLEL_ENABLED
+  MPI_Comm_dup(MPI_COMM_WORLD, &comm_);
+#endif
+  BuildStrata(pm);
+  timing_ = pin->GetOrAddBoolean(blk, "timing", false);
+  if (use_fft_) {
+    if (std::accumulate(ncell_region_rank_.begin(), ncell_region_rank_.end(),
+                        int64_t{0}) == 0) {
+      SFFatal(blk, "the sf region contains no cells");
+    }
+    sparse_ = hist_ = false;
+    nrep_ = 0;
+    const std::size_t nW = static_cast<std::size_t>(nweight_)*nbin_;
+    Kokkos::realloc(acc_T_, nW*nq_);
+    Kokkos::realloc(acc_W_, nW);
+    Kokkos::realloc(acc_C_, nW);
+    h_T_ = Kokkos::create_mirror_view(acc_T_);
+    h_W_ = Kokkos::create_mirror_view(acc_W_);
+    h_C_ = Kokkos::create_mirror_view(acc_C_);
+    mkdir(("sf_" + out_params.file_id).c_str(), 0775);
+    return;
+  }
+
   // ---- sampling budgets ----
   nrep_ = pin->GetOrAddInteger(blk, "nreplicate", 4);
   ndraw_block_ = SFGetCount(pin, blk, "ndraw_block", 4096.0);
@@ -942,7 +1131,6 @@ SFOutput::SFOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
   nsupp_local_ = 0;
   halo_requested_ = pin->GetOrAddInteger(blk, "sf_halo", 0);
   halo_effective_ = 0;   // halo reuse (g > 0) is not implemented yet
-  timing_ = pin->GetOrAddBoolean(blk, "timing", false);
   if (nrep_ < 1) SFFatal(blk, "nreplicate must be >= 1");
   if (ndraw_block_ < nrep_) SFFatal(blk, "ndraw_block must be >= nreplicate");
   // the E2 sample is gathered by one MPI_Allgatherv with int counts; check before any
@@ -971,10 +1159,6 @@ SFOutput::SFOutput(ParameterInput *pin, Mesh *pm, OutputParameters op) :
   if (cmax_ >= 1) h_cdf(cmax_-1) = 1.0;
   Kokkos::deep_copy(cdf_c_, h_cdf);
 
-#if MPI_PARALLEL_ENABLED
-  MPI_Comm_dup(MPI_COMM_WORLD, &comm_);
-#endif
-  BuildStrata(pm);
   if (!sparse_) {
     AllocateBudgets(ncell_region_rank_, false);
   } else if (std::accumulate(ncell_region_rank_.begin(), ncell_region_rank_.end(),
@@ -1354,6 +1538,14 @@ void SFOutput::LoadOutputData(Mesh *pm) {
     Kokkos::fence();
     time_select_ = tsel.seconds();
   }
+  if (use_fft_) {
+    Kokkos::Timer timer;
+    MeasureFFT(pm);
+    Kokkos::fence();
+    fft_seconds_ = timer.seconds();
+    ReduceAccumulators();
+    return;
+  }
   if (hist_) {
     Kokkos::deep_copy(acc_H_, 0.0);
     BuildHistEdges(pm);
@@ -1379,6 +1571,175 @@ void SFOutput::LoadOutputData(Mesh *pm) {
   timer.reset();
   ReduceAccumulators();
   time_reduce_ = timer.seconds();
+}
+
+//----------------------------------------------------------------------------------------
+//! All-pairs second moments via the FFT variogram identity (Marcotte 1996,
+//! doi:10.1016/S0098-3004(96)00026-X). For binary support M and centered F=w*q,
+//! the unordered tensor numerator per lag is the inverse transform of
+//! Re[FFT(M F_i F_j) conj(FFT(M)) - FFT(M F_i) conj(FFT(M F_j))].
+//! Pair weighting uses the same identity with M replaced by M*w and F by the
+//! centered q. The denominator is half the sum of M*w autocorrelations over
+//! directed lags. Binary-mask overlap still counts pairs independently of w.
+//! For unit weights on a full periodic grid the first term is the zero-lag correlation.
+
+void SFOutput::MeasureFFT(Mesh *pm) {
+  const int me = global_variable::my_rank;
+  const auto &mb = pm->mb_indcs;
+  const int nmb = pm->pmb_pack->nmb_thispack;
+  const int mesh[3] = {pm->mesh_indcs.nx1, pm->mesh_indcs.nx2, pm->mesh_indcs.nx3};
+  const std::string &blk = out_params.block_name;
+  int lo[3] = {mesh[0], mesh[1], mesh[2]}, hi[3] = {};
+  for (int m = 0; m < nmb; ++m) {
+    if (h_box_offset_(m) == h_box_offset_(m + 1)) continue;
+    const auto &loc = pm->lloc_eachmb[pm->gids_eachrank[me] + m];
+    const int origin[3] = {loc.lx1*mb.nx1, loc.lx2*mb.nx2, loc.lx3*mb.nx3};
+    for (int d = 0; d < 3; ++d) {
+      lo[d] = std::min(lo[d], origin[d] + h_box_(m, 2*d));
+      hi[d] = std::max(hi[d], origin[d] + h_box_(m, 2*d+1) + 1);
+    }
+  }
+#if MPI_PARALLEL_ENABLED
+  MPI_Allreduce(MPI_IN_PLACE, lo, 3, MPI_INT, MPI_MIN, comm_);
+  MPI_Allreduce(MPI_IN_PLACE, hi, 3, MPI_INT, MPI_MAX, comm_);
+#endif
+  // A crop on a periodic axis still has the original period. Use linear
+  // correlations for nonperiodic axes by padding the selected cell range.
+  // On even periodic axes a mixed-component projection can distinguish the
+  // +L/2 and -L/2 displacements. Keep both signs by padding these axes too
+  // if a half-period tie with a nonzero transverse offset fits in the bins.
+  const double spacing[3] = {geom_.h0, geom_.h1, geom_.h2};
+  double volume = 1.0;
+  for (int d = 0; d < 3; ++d) {
+    bool linear = !periodic_[d];
+    if (mode_ == 1 && periodic_[d] && mesh[d]%2 == 0) {
+      for (int j = 0; j < 3; ++j) {
+        if (j == d || hi[j] - lo[j] < 2) continue;
+        if (std::hypot(0.5*len_[d], spacing[j]) <= r_max_*(1.0+1e-9)) linear = true;
+      }
+    }
+    if (!linear) {lo[d] = 0; hi[d] = mesh[d];}
+    const int n = hi[d] - lo[d];
+    if (n < 1 || (linear && n > INT32_MAX/2)) SFFatal(blk, "invalid FFT length");
+    fft_shape_[d] = (linear && n > 1) ? 2*n : n;
+    volume *= fft_shape_[d];
+  }
+
+  if (me == 0 && out_params.file_number == 0 && volume > 1.01*mesh[0]*mesh[1]*mesh[2]) {
+    std::printf("sf[%s] padded FFT grid %d x %d x %d (%.3g GiB per global real field)\n",
+                out_params.file_id.c_str(), fft_shape_[0], fft_shape_[1], fft_shape_[2],
+                volume*sizeof(double)/(1024.0*1024*1024));
+    std::fflush(stdout);
+  }
+  fft::PencilFFT plan(pm, lo, hi, fft_host_, fft_shape_);
+  const auto slab = plan.RealLayout();
+  const int64_t modes = plan.Slab().Size();
+  const SFGridRange range({0, 0, 0, 0}, {nmb, mb.nx3, mb.nx2, mb.nx1});
+  DvceArray4D<double> in("sf_fft_in", nmb, mb.nx3, mb.nx2, mb.nx1);
+  const double region = static_cast<double>(std::accumulate(
+      ncell_region_rank_.begin(), ncell_region_rank_.end(), int64_t{0}));
+  for (int iw = 0; iw < nweight_; ++iw) {
+    const SFFourierInput src{fields_, box_, weight_field_[iw], mb.is, mb.js, mb.ks,
+                             pair_weight_};
+    const bool full = (src.wf < 0 && region == volume);
+    SFFourierBins bins{slab, geom_, rbins_, acc_T_, acc_W_, acc_C_, {},
+                       nbin_, nq_, iw, region, full, pair_weight_};
+    fft::CplxArray1D mask;
+    double valid = region;
+    if (!full) {
+      auto power = SFTransform(plan, range, in, src, kSFMask);
+      mask = SFKeep(power);
+      SFCross(power, power);
+      auto counts = plan.InversePencils(power);
+      auto overlap = DvceArray1D<double>("sf_fft_overlap", slab.Size());
+      bins.overlap = overlap;
+      int bad = 0;
+      Kokkos::parallel_reduce("sf_fft_counts", fft::FFTPolicy(0, slab.Size()),
+      KOKKOS_LAMBDA(const int64_t f, int &fail) {
+        const double x = counts(f).real();
+        const double n = Kokkos::floor(x + 0.5);
+        if (!Kokkos::isfinite(x) || n < 0.0 || n > region ||
+            Kokkos::abs(x-n) > 0.25) fail = 1;
+        overlap(f) = n;
+      }, Kokkos::Max<int>(bad));
+      if (me == 0) Kokkos::deep_copy(valid, Kokkos::subview(overlap, 0));
+#if MPI_PARALLEL_ENABLED
+      MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, comm_);
+      MPI_Bcast(&valid, 1, MPI_DOUBLE, 0, comm_);
+#endif
+      if (bad > 0) SFFatal(blk, "FFT cannot resolve integer support overlap");
+    }
+    if (valid < 2.0) continue;
+    if (weight_names_[iw] == "ones") {
+      bins.Add({}, kSFMask);
+    } else {
+      auto w = SFTransform(plan, range, in, src, kSFWeight);
+      // The integer overlap is already stored. Reuse the mask allocation
+      // for the weighted support needed by both terms of the variogram.
+      if (pair_weight_ && modes > 0) Kokkos::deep_copy(mask, w);
+      SFCross(w, mode_ == 3 || pair_weight_ ? w : mask);
+      bins.Add(plan.InversePencils(w), kSFWeight);
+    }
+
+    if (mode_ == 3) {
+      auto first = SFTransform(plan, range, in, src, 0);
+      if (nvar_ > 1) {
+        auto saved = SFKeep(first);
+        first = SFTransform(plan, range, in, src, 1);
+        SFCross(first, saved);
+      } else {
+        SFCross(first, first);
+      }
+      bins.Add(plan.InversePencils(first), 0);
+      continue;
+    }
+
+    // Reuse temporary storage across scalar variables. A tensor needs at
+    // most three saved component spectra, independent of the mesh size.
+    const bool vector = mode_ == 1;
+    fft::CplxArray1D coef[3];
+    double mean[3] = {};
+    for (int a = 0; a < nvar_; ++a) {
+      const int i = vector ? a : 0;
+      double sum = 0.0;
+      Kokkos::parallel_reduce("sf_fft_mean", range,
+      KOKKOS_LAMBDA(int m, int k, int j, int x, double &s) {
+        const double w = src.Weight(m, k, j, x);
+        if (w > 0.0) s += src.Value(a, w, m, k, j, x);
+      }, sum);
+#if MPI_PARALLEL_ENABLED
+      MPI_Allreduce(MPI_IN_PLACE, &sum, 1, MPI_DOUBLE, MPI_SUM, comm_);
+#endif
+      if (!std::isfinite(sum)) SFFatal(blk, "nonfinite selected weighted field");
+      mean[i] = sum/valid;
+      auto work = SFTransform(plan, range, in, src, a, mean[i]);
+      coef[i] = (vector || !full) ? SFKeep(work) : work;
+      for (int j = 0; j <= i; ++j) {
+        if (!full) {
+          work = SFTransform(plan, range, in, src, a, mean[i], vector ? j : a, mean[j]);
+        }
+        const auto fa = coef[i], fb = coef[j];
+        Kokkos::parallel_for("sf_fft_variogram", fft::FFTPolicy(0, modes),
+        KOKKOS_LAMBDA(const int64_t f) {
+          const double base = full ? 0.0 : SFRealProduct(work(f), mask(f));
+          work(f) = fft::Complex(base - SFRealProduct(fa(f), fb(f)), 0.0);
+        });
+        auto lag = plan.InversePencils(work);
+        double offset = 0.0;
+        if (full) {
+          if (me == 0) {
+            fft::Complex origin;
+            Kokkos::deep_copy(origin, Kokkos::subview(lag, 0));
+            offset = -origin.real();
+          }
+#if MPI_PARALLEL_ENABLED
+          MPI_Bcast(&offset, 1, MPI_DOUBLE, 0, comm_);
+#endif
+        }
+        bins.Add(lag, vector ? 0 : a, vector ? i : -1, j, offset);
+      }
+    }
+  }
 }
 
 //----------------------------------------------------------------------------------------
@@ -1904,6 +2265,15 @@ void SFOutput::ReduceAccumulators() {
   reduce_d(h_T_.data(), h_T_.size());
   reduce_d(h_W_.data(), h_W_.size());
   reduce_d(h_C_.data(), h_C_.size());
+  if (use_fft_) {
+    if (timing_) {
+      double longest = 0.0;
+      MPI_Reduce(&fft_seconds_, &longest, 1, MPI_DOUBLE, MPI_MAX, 0, comm_);
+      if (root) std::printf("sf[%s] output %d: FFT %.4e s (maximum over ranks)\n",
+                            out_params.file_id.c_str(), out_params.file_number, longest);
+    }
+    return;
+  }
   if (hist_) reduce_d(h_H_.data(), h_H_.size());
   for (std::size_t o = 0; o < h_n_.size(); o += kChunk) {
     const int c = static_cast<int>(std::min(kChunk, h_n_.size() - o));
@@ -1921,7 +2291,10 @@ void SFOutput::ReduceAccumulators() {
                 tmin[0], tmax[0], tmin[1], tmax[1]);
   }
 #else
-  if (timing_) {
+  if (timing_ && use_fft_) {
+    std::printf("sf[%s] output %d: FFT %.4e s\n", out_params.file_id.c_str(),
+                out_params.file_number, fft_seconds_);
+  } else if (timing_) {
     std::printf("sf[%s] output %d: E1 %.4e s, E2 %.4e s\n", out_params.file_id.c_str(),
                 out_params.file_number, time_e1_, time_e2_);
   }
@@ -1937,8 +2310,22 @@ void SFOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
   if (global_variable::my_rank == 0) {
     const std::size_t nTrep = static_cast<std::size_t>(nweight_)*nq_*max_order_*nbin_;
     const std::size_t nWrep = static_cast<std::size_t>(nweight_)*nbin_;
-    // replicate average of (E1 + E2)
+    // The FFT already holds the total. The sampled result is the replicate
+    // average of (E1 + E2).
     std::vector<double> T(nTrep, 0.0), Wc(nWrep, 0.0), Cc(nWrep, 0.0);
+    if (use_fft_) {
+      std::copy_n(h_T_.data(), nTrep, T.data());
+      std::copy_n(h_W_.data(), nWrep, Wc.data());
+      std::copy_n(h_C_.data(), nWrep, Cc.data());
+      for (double value : T) {
+        if (!std::isfinite(value)) SFFatal(out_params.block_name, "nonfinite FFT sum");
+      }
+      for (std::size_t i = 0; i < nWrep; ++i) {
+        if (!std::isfinite(Wc[i]) || (Cc[i] > 0.0 && Wc[i] <= 0.0)) {
+          SFFatal(out_params.block_name, "invalid FFT weight sum in separation bin");
+        }
+      }
+    }
     for (int e = 0; e < 2; ++e) {
       for (int t = 0; t < nrep_; ++t) {
         std::size_t oT = (static_cast<std::size_t>(e)*nrep_ + t)*nTrep;
@@ -1973,8 +2360,19 @@ void SFOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
     int64_t ncell_total = 0;
     for (auto n : ncell_region_rank_) ncell_total += n;
     std::string meta;
-    meta += "Athena sf format_version=1\n";
-    meta += "proposal_version=1\n";
+    if (use_fft_) {
+      meta += "Athena sf format_version=2\nmethod=fft\n";
+      const bool by_weight = pair_weight_ || mode_ == 3;
+      meta += by_weight ? "weight_mode=pair\nnormalization=T/W\n" :
+                          "weight_mode=field\nnormalization=T/C\n";
+      meta += "norder=1\norders=" + std::to_string(mode_ == 3 ? 1 : 2) + "\n";
+      meta += "fft_shape=" + std::to_string(fft_shape_[0]) + "," +
+              std::to_string(fft_shape_[1]) + "," + std::to_string(fft_shape_[2]) + "\n";
+      meta += "transport=" + std::string(fft_host_ ? "host" : "device") + "\n";
+      meta += "time_fft=" + fmt(fft_seconds_) + "\n";
+    } else {
+      meta += "Athena sf format_version=1\nproposal_version=1\n";
+    }
     meta += "time=" + fmt(pm->time) + "\n";
     meta += "cycle=" + std::to_string(pm->ncycle) + "\n";
     meta += "file_number=" + std::to_string(out_params.file_number) + "\n";
@@ -1985,7 +2383,7 @@ void SFOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
     meta += "nvar=" + std::to_string(nvar_) + "\n";
     meta += "nweight=" + std::to_string(nweight_) + "\n";
     meta += "nq=" + std::to_string(nq_) + "\n";
-    meta += "max_order=" + std::to_string(max_order_) + "\n";
+    if (!use_fft_) meta += "max_order=" + std::to_string(max_order_) + "\n";
     meta += "nbin=" + std::to_string(nbin_) + "\n";
     if (mode_ == 3) {
       meta += "products=w1*w2*((A1*B2)^p+(B1*A2)^p),W=2*w1*w2,A=" + var_names_[0] +
@@ -2011,7 +2409,7 @@ void SFOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
             fmt(out_params.x2_min) + "," + fmt(out_params.x2_max) + "," +
             fmt(out_params.x3_min) + "," + fmt(out_params.x3_max) + "\n";
     meta += "ncell_region=" + std::to_string(ncell_total) + "\n";
-    meta += "sparse=" + std::to_string(sparse_ ? 1 : 0) + "\n";
+    if (!use_fft_) meta += "sparse=" + std::to_string(sparse_ ? 1 : 0) + "\n";
     if (sparse_) {
       int64_t nsupp_total = 0;
       for (auto n : nsupp_rank_) nsupp_total += n;
@@ -2035,37 +2433,44 @@ void SFOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
     meta += "mesh_min=" + fmt(pm->mesh_size.x1min) + "," + fmt(pm->mesh_size.x2min) +
             "," + fmt(pm->mesh_size.x3min) + "\n";
     meta += "nranks=" + std::to_string(global_variable::nranks) + "\n";
-    meta += "nreplicate=" + std::to_string(nrep_) + "\n";
-    meta += "ndraw_block=" + std::to_string(ndraw_block_) + "\n";
-    meta += "nsample_global=" + std::to_string(nsample_global_) + "\n";
-    meta += "nanchor_global=" + std::to_string(nanchor_global_) + "\n";
-    meta += "seed=" + std::to_string(seed_) + "\n";
-    meta += "halo_requested=" + std::to_string(halo_requested_) + "\n";
-    meta += "halo_effective=" + std::to_string(halo_effective_) + "\n";
-    meta += "kernel=" + (nw_pass_ > 0 ? "team,weights_per_pass=" +
-                         std::to_string(nw_pass_) : std::string("global")) + "\n";
-    meta += "e1_lag_distribution=chebyshev_shell_p_c_proportional_to_1_over_c\n";
-    meta += "attempts_e1=" + std::to_string(attempts_[0]) + "\n";
-    meta += "attempts_e2=" + std::to_string(attempts_[1]) + "\n";
-    meta += "time_e1=" + fmt(time_e1_) + "\n";
-    meta += "time_e2=" + fmt(time_e2_) + "\n";
-    if (sparse_) meta += "time_support=" + fmt(time_support_) + "\n";
+    if (!use_fft_) {
+      meta += "nreplicate=" + std::to_string(nrep_) + "\n";
+      meta += "ndraw_block=" + std::to_string(ndraw_block_) + "\n";
+      meta += "nsample_global=" + std::to_string(nsample_global_) + "\n";
+      meta += "nanchor_global=" + std::to_string(nanchor_global_) + "\n";
+      meta += "seed=" + std::to_string(seed_) + "\n";
+      meta += "halo_requested=" + std::to_string(halo_requested_) + "\n";
+      meta += "halo_effective=" + std::to_string(halo_effective_) + "\n";
+      meta += "kernel=" + (nw_pass_ > 0 ? "team,weights_per_pass=" +
+                           std::to_string(nw_pass_) : std::string("global")) + "\n";
+      meta += "e1_lag_distribution=chebyshev_shell_p_c_proportional_to_1_over_c\n";
+      meta += "attempts_e1=" + std::to_string(attempts_[0]) + "\n";
+      meta += "attempts_e2=" + std::to_string(attempts_[1]) + "\n";
+      meta += "time_e1=" + fmt(time_e1_) + "\n";
+      meta += "time_e2=" + fmt(time_e2_) + "\n";
+      if (sparse_) meta += "time_support=" + fmt(time_support_) + "\n";
+    }
     if (select_.nsel > 0) meta += "time_select=" + fmt(time_select_) + "\n";
     const uint16_t one = 1;
     const bool little = (*reinterpret_cast<const unsigned char *>(&one) == 1);
-    meta += "dtype=float64 except n_acc uint64\n";
+    meta += use_fft_ ? "dtype=float64\n" : "dtype=float64 except n_acc uint64\n";
     meta += std::string("byte_order=") + (little ? "little" : "big") + "\n";
-    meta += std::string(mode_ == 2 ?
-                        "payload=rbins[nbin_l+1],rbins_prll[nbin_prll+1],"
-                        "rbins_perp[nbin_perp+1]," : "payload=rbins[nbin+1],") +
-            "T[nweight,nq,max_order,nbin],W[nweight,nbin],"
-            "C[nweight,nbin],T_er[2,nreplicate,nweight,nq,max_order,nbin],"
-            "W_er[2,nreplicate,nweight,nbin],C_er[2,nreplicate,nweight,nbin],"
-            "n_acc_er[2,nreplicate,nweight,nbin]" +
-            std::string(hist_ ?
-                        ",hist_edges[nweight,nq,hist_ncol-1],hist_sigma[nweight,nq],"
-                        "H[nweight,nq,nbin,hist_ncol],"
-                        "H_er[2,nreplicate,nweight,nq,nbin,hist_ncol]" : "") + "\n";
+    if (use_fft_) {
+      meta += "payload=rbins[nbin+1],T[nweight,nq,norder,nbin],W[nweight,nbin],"
+              "C[nweight,nbin]\n";
+    } else {
+      meta += std::string(mode_ == 2 ?
+                          "payload=rbins[nbin_l+1],rbins_prll[nbin_prll+1],"
+                          "rbins_perp[nbin_perp+1]," : "payload=rbins[nbin+1],") +
+              "T[nweight,nq,max_order,nbin],W[nweight,nbin],"
+              "C[nweight,nbin],T_er[2,nreplicate,nweight,nq,max_order,nbin],"
+              "W_er[2,nreplicate,nweight,nbin],C_er[2,nreplicate,nweight,nbin],"
+              "n_acc_er[2,nreplicate,nweight,nbin]" +
+              std::string(hist_ ?
+                          ",hist_edges[nweight,nq,hist_ncol-1],hist_sigma[nweight,nq],"
+                          "H[nweight,nq,nbin,hist_ncol],"
+                          "H_er[2,nreplicate,nweight,nq,nbin,hist_ncol]" : "") + "\n";
+    }
     meta += "histogram=" + std::to_string(hist_ ? 1 : 0) + "\n";
     if (hist_) {
       std::string ne;
@@ -2081,7 +2486,7 @@ void SFOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
       meta += "hist_columns=0_underflow,k_edges[k-1]<=v<edges[k],nedge_overflow;"
               "importance_weighted_pair_counts\n";
     }
-    meta += "estimator_index=0:E1_within_block,1:E2_cross_block\n";
+    if (!use_fft_) meta += "estimator_index=0:E1_within_block,1:E2_cross_block\n";
     // every write is counted; a short write or stream error is fatal before the output
     // counter advances (rank 0 writes; its exit aborts the MPI job)
     bool wok = SFWriteHeader(pfile, meta);
@@ -2098,10 +2503,12 @@ void SFOutput::WriteOutputFile(Mesh *pm, ParameterInput *pin) {
     put(T.data(), sizeof(double), T.size());
     put(Wc.data(), sizeof(double), Wc.size());
     put(Cc.data(), sizeof(double), Cc.size());
-    put(h_T_.data(), sizeof(double), h_T_.size());
-    put(h_W_.data(), sizeof(double), h_W_.size());
-    put(h_C_.data(), sizeof(double), h_C_.size());
-    put(h_n_.data(), sizeof(uint64_t), h_n_.size());
+    if (!use_fft_) {
+      put(h_T_.data(), sizeof(double), h_T_.size());
+      put(h_W_.data(), sizeof(double), h_W_.size());
+      put(h_C_.data(), sizeof(double), h_C_.size());
+      put(h_n_.data(), sizeof(uint64_t), h_n_.size());
+    }
     if (hist_) {
       const std::size_t nHrep = static_cast<std::size_t>(nweight_)*nq_*nbin_*hist_ncol_;
       std::vector<double> H(nHrep, 0.0);

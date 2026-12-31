@@ -58,6 +58,39 @@ cell pairs within and across MeshBlocks. It weights each contribution by
 the inverse sampling probability and uses [deterministic draws](#random-sampling)
 for reproducible sampling.
 
+[Marcotte (1996), *Fast variogram computation with FFT*](https://doi.org/10.1016/S0098-3004%2896%2900026-X)
+expresses binned squared differences through lagged correlations. The
+[all-pairs estimator](structure_function_output.md#all-pairs-fft) extends
+this identity to pair weights and the longitudinal and transverse projections
+of a velocity increment tensor. Its second moment is twice the semivariogram
+for the same pairs and weights.
+
+[Metha & Berger, *A “Rosetta Stone” for Studies of Spatial Variation in Astrophysical Data*](https://arxiv.org/pdf/2407.14068#page=26)
+give the relation between the second-order structure function, semivariogram
+and covariance in equations (40)–(41). The [mask calculation](structure_function_output.md#how-the-fft-counts-pairs)
+retains the endpoint sums for each displacement.
+
+## Energy transfer
+
+- Kida & Orszag (1990), [Energy and spectral dynamics in forced compressible turbulence](https://doi.org/10.1007/BF01065580).
+  The kinetic energy spectrum uses the Fourier coefficients of
+  $\sqrt{\rho}\,\mathbf u$.
+- Grete et al. (2017), [Energy transfer in compressible magnetohydrodynamic turbulence](https://arxiv.org/abs/1706.06339).
+  The [transfer diagnostic](energy_transfer_output.md) uses the kinetic
+  variable $\sqrt{\rho}\,\mathbf u$ and separates magnetic tension from
+  magnetic pressure. The [centered derivative](../src/outputs/transfer.cpp#L61)
+  uses the same periodic stencil as Philipp Grete’s `MPIderiv2` routine.
+- Grete, O’Shea & Beckwith (2021), [As a matter of tension: kinetic energy spectra in MHD turbulence](https://arxiv.org/abs/2009.03342).
+  Equations (1)–(7) describe the shell decomposition and transfer channels.
+  [`Work::Donor`](../src/outputs/transfer.cpp#L280) evaluates the advection,
+  compression, tension and magnetic-pressure terms.
+- Beattie et al. (2025), [The spectrum of magnetized turbulence in the interstellar medium](https://arxiv.org/abs/2504.07136).
+  Figure 2c–d and Section 8 illustrate how kinetic and magnetic transfer
+  matrices distinguish local from nonlocal redistribution.
+- Weideman & Reddy (2000), [A MATLAB differentiation matrix suite](https://doi.org/10.1145/365723.365727).
+  The Fourier differentiation matrix gives an independent real-space check
+  on the spectral derivative.
+
 ## Power spectra
 
 The [distributed transform](spectrum_output.md) uses two algorithms for

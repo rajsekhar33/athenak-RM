@@ -6,7 +6,8 @@
 // Licensed under the 3-clause BSD License (the "LICENSE")
 //========================================================================================
 //! \file pencil_fft.hpp
-//! \brief Distributed forward real-to-complex 3D FFT of a (cropped) uniform-grid field,
+//! \brief Distributed real-to-complex and inverse 3D FFTs of a (cropped)
+//! uniform-grid field,
 //! with no external FFT library (see docs/spectrum_output.md, "Distributed FFT").
 //!
 //! Data path, for active ranks arranged as a Py x Pz grid (py = r % Py, pz = r / Py):
@@ -63,6 +64,21 @@ struct SpectralSlab {
   }
 };
 
+//! X pencils after the inverse. The linear index runs over x first, then y, then z.
+struct RealSlab {
+  int nx, ny, nz;
+  int y0, yl, z0, zl;
+  KOKKOS_INLINE_FUNCTION
+  void Global(std::int64_t f, int &gx, int &gy, int &gz) const {
+    gx = static_cast<int>(f % nx);
+    f /= nx;
+    gy = y0 + static_cast<int>(f % yl);
+    gz = z0 + static_cast<int>(f / yl);
+  }
+  KOKKOS_INLINE_FUNCTION
+  std::int64_t Size() const {return static_cast<std::int64_t>(nx)*yl*zl;}
+};
+
 //! one contiguous piece of an exchange: peer and element range in a flat buffer
 struct ExchangePlan {
   std::vector<int> send_peer, recv_peer;               // ranks in the exchange comm
@@ -73,7 +89,9 @@ class PencilFFT {
  public:
   //! lo/hi: selected global (root-grid) cell index range [lo, hi) on each axis;
   //! host_stage: stage MPI buffers on the host instead of passing device pointers
-  PencilFFT(Mesh *pm, const int lo[3], const int hi[3], bool host_stage);
+  //! shape: optional transform lengths. Pad the high end of each axis with zeros.
+  PencilFFT(Mesh *pm, const int lo[3], const int hi[3], bool host_stage,
+            const int *shape = nullptr);
   ~PencilFFT();
   PencilFFT(const PencilFFT &) = delete;
   PencilFFT &operator=(const PencilFFT &) = delete;
@@ -83,6 +101,15 @@ class PencilFFT {
   //! outside the selection are ignored. Returns this rank's coefficients (empty view on
   //! inactive ranks), laid out as described by Slab().
   CplxArray1D Forward(const DvceArray4D<double> &in);
+
+  //! Apply a normalized inverse to Hermitian half-spectra. The result aliases
+  //! the plan's workspace until the next transform. Forward() may be used directly
+  //! as input. A separately allocated input remains unchanged.
+  CplxArray1D InversePencils(const CplxArray1D &coef);
+  RealSlab RealLayout() const;
+  //! Also return the physical crop to the original MeshBlocks, leaving the
+  //! exterior untouched. All ranks participate, including those without pencils.
+  void Inverse(const CplxArray1D &coef, const DvceArray4D<double> &out);
 
   const SpectralSlab &Slab() const {return slab_;}
   //! device and host bytes held now (pencils, exchange buffers, plans and work buffers)
@@ -106,10 +133,13 @@ class PencilFFT {
   void BuildR0(Mesh *pm);
   void BuildTransposes();
   //! exchange 'p' (offsets in doubles) over comm 0 = world, 1 = row, 2 = column
-  void Exchange(const ExchangePlan &p, int which, int tag_base);
+  void Exchange(const ExchangePlan &p, int which, int tag_base, bool reverse);
+  void RemapBlocks(const DvceArray4D<double> &field, bool reverse);
+  void Transpose(int which, bool reverse);
 
  private:
   int n_[3], lo_[3];               // transform lengths and crop origin (global index)
+  int crop_[3];                    // physical lengths before zero padding
   int nh_;                         // nx/2 + 1
   int py_n_, pz_n_;                // pencil grid
   bool active_, host_stage_;
